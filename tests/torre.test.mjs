@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasWorkspaceData, mergeWorkspace } from '../app/address-transfer.mjs';
 import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle } from '../app/concept.mjs';
-import { categoryById, dcEntries } from '../app/dc-data.mjs';
+import { categoryById, dcEntries, illustrationFor } from '../app/dc-data.mjs';
 import { origins, powers, tiers } from '../app/entropy-data.mjs';
 import { calculate, equipmentCost, newSheet, sheetIssues } from '../app/entropy.mjs';
 import { applyInterlude, conditionAt, conditionCount, finishScene, newTurn, recoverChoices, recoverDetermination, setCurrentDetermination } from '../app/play.mjs';
@@ -249,4 +249,11 @@ test('a revisão bloqueia escolhas faltantes e exige registro das regras de Home
   assert.ok(sheetIssues(newSheet(custom)).some((value) => value.includes('habilite Homebrew')));
   assert.ok(sheetIssues(newSheet({ ...custom, homebrew: true })).some((value) => value.includes('Editor')));
   assert.deepEqual(sheetIssues(newSheet({ ...custom, homebrew: true, homebrewNote: 'Eco aprovado pelo Editor.' })), []);
+});
+
+test('cada resultado do DC Random tem uma ilustração com fonte', () => {
+  for (const entry of dcEntries) {
+    const picture = illustrationFor(entry);
+    assert.ok(picture?.src && picture?.href && picture?.label, entry.id);
+  }
 });

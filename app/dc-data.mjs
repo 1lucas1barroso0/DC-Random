@@ -1,5 +1,5 @@
 import { artifactReference, slug } from './entropy-data.mjs';
-import { dcArtwork } from './dc-artwork.mjs';
+import { dcArtwork, dcArtworkSources } from './dc-artwork.mjs';
 import { directory } from './dc-directory.mjs';
 
 const dc = 'https://www.dc.com';
@@ -27,6 +27,9 @@ export const links = {
   fandom: 'https://dc.fandom.com/wiki/',
 };
 export const art = {
+  book: { image: '/assets/capa-rpg.webp', href: links.publisher, credit: 'Capa do livro básico · D20 Culture e DC' },
+  vanguard: { image: '/assets/capa-vanguard.webp', href: links.publisher, credit: 'Capa da prévia de Vanguard Bay · D20 Culture e DC' },
+  lee: { image: '/assets/capa-jim-lee.webp', href: links.preview, credit: 'Capa variante de Jim Lee para Justice League Unlimited #1 · DC' },
   hero: { image: '/assets/liga.webp', href: links.preview, credit: 'Dan Mora e Tamra Bonvillain · DC' },
   random: { image: '/assets/atlas.webp', href: links.atlas, credit: 'Atlas do Universo DC · DC' },
   roletas: { image: '/assets/roletas.webp', href: links.preview, credit: 'Dan Mora e Tamra Bonvillain · DC' },
@@ -244,6 +247,20 @@ export const dcById = Object.fromEntries(dcEntries.map((item) => [item.id, item]
 export const randomWiki = (category) => links.fandom + (category === 'all' ? 'Special:Random' : 'Special:RandomInCategory/' + categoryById[category].wiki);
 
 const contextArt = {
+  'places:belle-reve': ['teams:esquadrao-suicida', 'Esquadrão Suicida, ligado à prisão de Belle Reve'],
+  'places:vanguard-bay': ['vanguard', 'Capa da prévia ambientada em Vanguard Bay'],
+  'places:oa': ['teams:tropa-dos-lanternas-verdes', 'Tropa dos Lanternas Verdes, sediada em Oa'],
+  'organizations:guardioes-do-universo': ['teams:tropa-dos-lanternas-verdes', 'Tropa fundada pelos Guardiões'],
+  'items:livro-do-destino': ['book', 'Livro básico, que descreve o artefato na p. 179'],
+  'weapons:lanca-do-destino': ['book', 'Livro básico, que descreve a relíquia na p. 179'],
+  'creators:cian-tormey': ['issues:the-question-all-along-the-watchtower', 'The Question: All Along the Watchtower, com arte de Cian Tormey'],
+  'creators:alex-segura': ['issues:the-question-all-along-the-watchtower', 'The Question: All Along the Watchtower, com roteiro de Alex Segura'],
+  'creators:jim-lee': ['lee', 'Capa variante de Jim Lee para a edição #1'],
+  'creators:lucas-conti': ['book', 'Livro básico, coescrito por Lucas Conti'],
+  'creators:peterson-rodrigues': ['book', 'Livro básico, coescrito por Peterson Rodrigues'],
+  'creators:cam-banks': ['book', 'Livro básico, com edição-chefe de Cam Banks'],
+  'issues:justice-league-unlimited-9': ['issues:justice-league-unlimited-world-s-finest-we-are-yesterday', 'Capa do encadernado que reúne esta edição'],
+  'issues:justice-league-unlimited-16': ['issues:justice-league-unlimited-dc-k-o', 'Capa do encadernado que reúne esta edição'],
   'places:torre-de-vigilancia': ['hero', 'A Liga na fase da nova Torre de Vigilância'],
   'stories:we-are-yesterday': ['issues:justice-league-unlimited-world-s-finest-we-are-yesterday', 'Capa do arco'],
   'stories:anistia-para-viloes': ['issues:justice-league-unlimited-vol-4-villain-amnesty', 'Capa do encadernado'],
@@ -275,7 +292,6 @@ const characterContext = {
   'places:smallville': ['superman', 'Clark Kent, criado em Smallville'],
   'places:themyscira': ['wonder-woman', 'Diana, de Themyscira'],
   'places:atlantida': ['aquaman', 'Aquaman, da Atlântida'],
-  'places:oa': ['green-lantern', 'Um Lanterna da Tropa sediada em Oa'],
   'places:apokolips': ['darkseid', 'Darkseid, soberano de Apokolips'],
   'places:gorila-city': ['gorilla-grodd', 'Gorila Grodd, de Gorilla City'],
   'places:fortaleza-da-solidao': ['superman', 'Superman, dono da Fortaleza'],
@@ -284,7 +300,17 @@ const characterContext = {
   'places:zona-fantasma': ['general-zod', 'Zod, prisioneiro da Zona Fantasma'],
   'places:batcaverna': ['batman', 'Batman, que usa a Batcaverna como base'],
   'organizations:a-r-g-u-s': ['amanda-waller', 'Amanda Waller'],
-  'organizations:liga-dos-assassinos': ['ras-al-ghul', 'Ra’s al Ghul'],
+  'places:nova-genese': ['mister-miracle', 'Senhor Milagre, filho do Pai Celestial de Nova Gênese'],
+  'teams:renegados': ['batman', 'Batman, fundador dos Renegados'],
+  'organizations:liga-dos-assassinos': ['ra-s-al-ghul', 'Ra’s al Ghul, líder da Liga'],
+  'organizations:projeto-cadmus': ['superboy', 'Superboy, ligado aos experimentos do Projeto Cadmus'],
+  'organizations:s-t-a-r-labs': ['cyborg', 'Ciborgue, filho do cientista Silas Stone'],
+  'organizations:intergangue': ['darkseid', 'Darkseid, ligado à origem da tecnologia da Intergangue'],
+  'species:metahumanos': ['black-canary', 'Canário Negro, exemplo de metahumana'],
+  'animals:ace-o-bat-cao': ['batman', 'Batman, companheiro do Bat-Cão'],
+  'animals:streaky': ['supergirl', 'Supergirl, companheira de Streaky'],
+  'animals:cometa': ['supergirl', 'Supergirl, ligada às histórias do Supercavalo'],
+  'items:caixa-materna': ['mister-miracle', 'Senhor Milagre, um usuário da tecnologia dos Novos Deuses'],
   'organizations:planeta-diario': ['lois-lane', 'Lois Lane, repórter do Planeta Diário'],
   'organizations:lexcorp': ['lex-luthor', 'Lex Luthor, fundador da LexCorp'],
   'species:amazonas': ['wonder-woman', 'Diana, uma amazona'],
@@ -308,14 +334,28 @@ const characterContext = {
 };
 for (const [key, [id, label]] of Object.entries(characterContext)) contextArt[key] = ['characters:' + id, label];
 
+const publicationArt = {
+  "animals:detective-chimp": {
+    "src": "https://static.dc.com/dc/files/default_images/JLDARK_06_300-001_HD_5bfd90a8326416.78827777.jpg?w=640",
+    "href": "https://www.dc.com/comics/justice-league-dark-2018/justice-league-dark-6",
+    "label": "Justice League Dark #6, com Detective Chimp"
+  },
+  "organizations:d-e-o": {
+    "src": "https://static.dc.com/dc/files/default_images/INFFRNT_02%2520%2528COVER%2529_60dcb160615213.22648504.jpg?w=640",
+    "href": "https://www.dc.com/comics/infinite-frontier-2021/infinite-frontier-2",
+    "label": "Infinite Frontier #2, com o D.E.O. de Diretor Bones"
+  }
+};
+
 export function illustrationFor(item) {
-  if (item.image) return { src: item.image, href: item.url, label: 'Arte da DC' };
+  if (item.image) return { src: item.image, href: dcArtworkSources[item.id] ?? item.url, label: 'Arte da DC' };
+  if (publicationArt[item.id]) return publicationArt[item.id];
   const context = contextArt[item.id] ?? (item.url === links.atlas ? ['random', 'Mapa das cidades da DC'] : undefined);
   if (!context) return null;
   const [key, label] = context;
   const image = art[key];
   const record = dcById[key];
   if (image) return { src: image.image, href: image.href, label };
-  if (record?.image) return { src: record.image, href: record.url, label };
+  if (record?.image) return { src: record.image, href: dcArtworkSources[record.id] ?? record.url, label };
   return null;
 }
