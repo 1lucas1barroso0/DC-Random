@@ -167,7 +167,7 @@ export function sourcesView() {
     sourceCard('Materiais de lançamento', 'A campanha internacional reúne atualizações da editora. O Quickplay de agosto, Linhas de Defesa e A Czarnian and a Half servem como referência histórica e de aventura.', links.gamefound, 'Atualizações da campanha') +
     sourceCard('Quickplay e ficha da editora', 'Material introdutório gratuito. Os exemplos de ficha do livro básico orientam os campos e a validação desta ferramenta.', links.quickplay, 'DriveThruRPG') +
     '</div></section><section class="source-section"><div class="row-heading"><h2>Universo DC</h2></div><div class="source-grid">' +
-    sourceCard('Mark Waid e Dan Mora', 'A série iniciada em 2024, depois de Poder Absoluto e DC All In, orienta o recorte inicial do catálogo e o cenário das roletas.', links.issue1, 'Justice League Unlimited #1') +
+    sourceCard('Mark Waid e Dan Mora', 'A série iniciada em 2024, depois de Poder Absoluto e DC All In, orienta os sorteios. As edições mais recentes podem inspirar a mesa no ponto da cronologia escolhido pelo Editor.', links.issue1, 'Justice League Unlimited #1') +
     sourceCard('Justice League Unlimited #25', 'Edição de 25 de novembro de 2026. Inclui a história de Dreamer por Nicole Maines, Fico Ossio e Matt Herms.', links.issue25, 'Ver edição') +
     sourceCard('Villain Amnesty', 'O volume 4 saiu em 1º de dezembro de 2026 e acompanha o debate da Liga sobre a anistia após DC K.O.', links.volume4, 'Ver encadernado') +
     sourceCard('Diretório e cronologia', 'Os perfis, equipes e Terras da DC estão presentes no catálogo completo. Cada resultado aponta para a publicação ou diretório consultado.', links.directory, 'Diretório da DC') +

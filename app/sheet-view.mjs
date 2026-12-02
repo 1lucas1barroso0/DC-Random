@@ -108,7 +108,7 @@ function identityView(sheet) {
 }
 
 const statLabels = {
-  maxDeterm: 'Determinação', defense: 'Defesa', attack: 'Bônus de Ataque', initiative: 'Iniciativa', die: 'Dado de Dano', rd: 'RD',
+  maxDeterm: 'Determinação', defense: 'Defesa', attack: 'Ataque base', initiative: 'Iniciativa', die: 'Dado de Dano', rd: 'RD',
 };
 const shownStat = (key, value) => key === 'attack' ? sign(value) : value;
 function statStrip(stats) {
@@ -130,12 +130,12 @@ function statsView(sheet, stats) {
         '</span><strong data-cost="' + id + '">' + countText(stats.costs[id]) + ' PAX</strong></div>').join('') + '</div>' +
       '<div class="form-grid two">' + numeric('PAX adicionais', 'earned', sheet.earned) +
       numeric('Pontos de Determinação comprados', 'determinationPax', sheet.determinationPax) + '</div>', 'gem') +
-    section('Valores derivados', 'Ajustes permanentes podem registrar benefícios específicos de Poderes, Traços ou decisões do Editor.',
+    section('Valores derivados', 'O ataque base soma o bônus do Tier, a Precisão e os ajustes permanentes. Registre modificadores de uma técnica na seção de ataques.',
       statStrip(stats) + '<div class="form-grid three">' + numeric('Ajuste de Determinação', 'bonus.determ', sheet.bonus.determ, -100, 100) +
       numeric('Ajuste de Defesa', 'bonus.defense', sheet.bonus.defense, -100, 100) +
       numeric('Ajuste de RD', 'bonus.rd', sheet.bonus.rd, -100, 100) +
       numeric('Ajuste de Iniciativa', 'bonus.initiative', sheet.bonus.initiative, -100, 100) +
-      numeric('Ajuste de Bônus de Ataque', 'bonus.attack', sheet.bonus.attack, -100, 100) + '</div>', 'target');
+      numeric('Ajuste de Ataque', 'bonus.attack', sheet.bonus.attack, -100, 100) + '</div>', 'target');
 }
 
 function rowEditor(type, item, sheet, stats) {
