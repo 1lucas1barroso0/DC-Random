@@ -1,0 +1,34 @@
+# Torre de Vigilância
+
+Site em português brasileiro para explorar a DC Comics e criar personagens de Justice League Unlimited RPG. Projeto de fãs, com a fase de Mark Waid e Dan Mora como ponto de partida. Reúne DC Random, DC Roletas e Fichas de Herói no mesmo endereço.
+
+## Executar
+
+- `npm ci`
+- `npm test`
+- `npm run dev` para abrir em http://localhost:4173
+- `npm run build` para gerar os arquivos estáticos em `dist/`
+
+Na Vercel, importe o repositório DC-Random como **Other**, com a raiz do repositório e Node.js 24.x. O arquivo `vercel.json` configura o build, o diretório publicado e o acesso direto às rotas. A aplicação usa o armazenamento do navegador e permite exportar ou importar arquivos JSON de fichas.
+
+## De onde veio a estrutura
+
+- **Marvel Random** forneceu a função de amostragem uniforme e a ideia de um catálogo verificável. O DC Random usa a união dos registros elegíveis no sorteio geral e preserva os atalhos à DC Database.
+- **Marvel Roletas** forneceu o cálculo de proporções da roda, o desenho das fatias com rótulos radiais e o alinhamento da fatia sorteada com o ponteiro. A lógica de conceitos da DC usa combinações compatíveis e preserva as escolhas fixadas.
+- **Arquivo de Heróis** forneceu as rotinas de leitura e gravação tolerantes a falhas do armazenamento local, o formato de backup versionado com importação como cópia e o fluxo de revisão antes de jogar ou imprimir. O modelo de regras foi escrito para Entropia.
+
+## Referências e manutenção
+
+- `app/dc-directory.mjs` guarda as 13 páginas do diretório da DC consultadas em 2 de dezembro de 2026. `app/dc-data.mjs` acrescenta as entradas com contexto, as edições e o recorte de Waid e Mora. Identificadores estáveis preservam o histórico, os favoritos e as referências nas fichas.
+- `app/entropy-data.mjs` referencia o livro básico brasileiro de 336 páginas, em especial as páginas 48 a 199. `app/entropy.mjs` calcula PAX, atributos e valores derivados. Atualize os dois em conjunto quando a editora revisar a edição e mantenha a validação consistente com a ficha e as roletas.
+- A prévia de **Vanguard Bay** acrescenta Experimento, Cria de Coral Gate, Bandoleiro, Repórter da VBN e o registro da Reputação coletiva. Meta-Animal segue a versão incorporada ao livro básico. Linhas de Defesa, Quickplay de agosto e A Czarnian and a Half foram consultados como material de apoio. Terra-24 foi consultada como continuidade de mesa à parte.
+- As entradas das fichas levam à página pertinente do livro. Técnicas, componentes de Poderes, bônus condicionais, exceções negociadas e custos sem valor único podem ser registrados nos campos de notas e ajustes. O botão de impressão gera uma ficha com os dados do personagem, em papel A4.
+- O catálogo e os créditos da arte oficial da DC aparecem em [Fontes e créditos](/fontes). O repositório contém recortes otimizados da arte promocional publicada pela DC, com origem identificada. O livro básico e as aventuras são consultados nas fontes da editora.
+
+## Fontes centrais
+
+- [D20 Culture · Justice League Unlimited RPG no Catarse](https://catarse.com.br/JLURPG)
+- [D20 Culture · campanha internacional](https://gamefound.com/en/projects/d20-culture/dc-justice-league-unlimited-roleplaying-game)
+- [DC Comics · prévia de Justice League Unlimited #1](https://www.dc.com/blog/2024/10/31/dc-preview-justice-league-unlimited-1-the-worlds-greatest-super-heroes-reunite-to-confront-the-threats-no-single-hero-can-face)
+- [DC Comics · Justice League Unlimited #25](https://www.dc.com/comics/justice-league-unlimited-2024/justice-league-unlimited-2024-25)
+- [DC Comics · diretório](https://www.dc.com/characters)
