@@ -41,7 +41,7 @@ const drives = index([
 ]);
 const limits = index([
   ['foco', 'Exige concentração', 'Anulação. Interrupções intensas quebram o efeito em curso.'],
-  ['alcance', 'Alcance pessoal', 'Impossibilidade. A capacidade central depende de estar perto e enxergar o alvo.'],
+  ['alcance', 'Só funciona por contato', 'Impossibilidade. Defina a capacidade que só funciona ao tocar um alvo.'],
   ['juramento', 'Juramento em conflito', 'Fraqueza. Romper o compromisso que sustenta o manto deixa o herói abalado.'],
   ['mediacao', 'Pacto de não agressão', 'Fraqueza. Ferir quem aceitou sua trégua abala o herói e desestabiliza a negociação.'],
   ['recurso', 'Recurso insubstituível em campo', 'Anulação. Perder o componente que alimenta a capacidade principal interrompe seu uso.'],
@@ -75,70 +75,51 @@ const stageOptions = {
   limit: (id) => presentOption(limits, id),
 };
 
-const recipeRows = [
-  ['Linha de Frente', 'humano', 'artes-marciais', 'gotham blud star', 'cavaleiro-das-trevas anti-heroi detetive', 'comunidade independente', 'dignidade reparar casa', 'juramento alcance', 'Mantém uma rede de abrigos e conhece as pessoas que ficam para trás nas evacuações.'],
-  ['Vigília', 'humano', 'esferas-tecnologicas', 'gotham metro ivy', 'detetive genio', 'independente cientifica liga', 'verdade reparar', 'recurso juramento', 'Usa sondas discretas para reconstruir o que aconteceu quando testemunhos se contradizem.'],
-  ['Ponto de Apoio', 'humano', 'exoesqueleto', 'metro ivy star', 'genio campeao-do-amanha novato', 'resgate cientifica liga', 'vida casa legado', 'recurso teste', 'Testa um traje de resgate criado para trabalhar em áreas que veículos pesados não alcançam.'],
-  ['Linha Estelar', 'humano', 'anel-do-lanterna-verde', 'coast oa torre', 'soldado-da-causa avatar-escolhido herdeiro-do-manto', 'oa liga', 'legado vida ponte', 'recurso juramento', 'Recebeu uma missão de auxílio interplanetário e terá de ganhar a confiança da equipe de campo.'],
-  ['Retícula', 'humano', 'atirador', 'gotham star blud', 'detetive anti-heroi revolucionario', 'comunidade independente', 'verdade dignidade', 'recurso juramento', 'Usa ferramentas de precisão para abrir rotas de fuga enquanto a equipe retira os civis.'],
-  ['Resposta Um', 'humano', 'aliado-robotico', 'metro ivy central', 'genio novato viajante', 'cientifica resgate', 'reparar vida', 'recurso foco', 'Tem um parceiro robótico treinado para mapear lugares inacessíveis. O relacionamento com a máquina ainda está se formando.'],
-  ['Sopro de Sal', 'atlante', 'aquamancia', 'atl harbor', 'emissario-da-paz nobre herdeiro-do-manto', 'diplomatica liga', 'ponte casa legado', 'mediacao juramento', 'Ajuda povos da superfície e do fundo do mar a coordenar o socorro entre as duas comunidades.'],
-  ['Quebra-Mar', 'atlante', 'armas-brancas', 'atl harbor', 'soldado-da-causa revolucionario viajante', 'diplomatica resgate independente', 'casa dignidade ponte', 'juramento mediacao', 'A técnica atlante que aprendeu serve para conter conflitos antes que cheguem aos portos.'],
-  ['Voto de Bronze', 'amazona', 'armas-brancas', 'them metro torre', 'emissario-da-paz nobre herdeiro-do-manto', 'diplomatica liga', 'ponte legado dignidade', 'mediacao juramento', 'É enviada para que os acordos feitos em nome de Themyscira tenham representantes em campo.'],
-  ['Coluna', 'amazona', 'superforca', 'them metro blud', 'campeao-do-amanha enfurecido revolucionario', 'liga resgate comunidade', 'vida dignidade casa', 'juramento excesso', 'Treina para intervir onde uma ação mal medida poria em risco quem veio proteger.'],
-  ['Limiar', 'homo-magi', 'portais', 'fawcett opal gotham', 'detetive emissario-da-paz viajante', 'arcana independente liga', 'ponte verdade casa', 'foco recurso', 'Guarda passagens que acumulam dívidas antigas entre a cidade e visitantes de outros planos.'],
-  ['Risco de Giz', 'homo-magi', 'feiticaria', 'fawcett ivy gotham', 'genio detetive performista', 'arcana cientifica independente', 'verdade reparar casa', 'foco recurso', 'Registra e estuda os incidentes mágicos que as pessoas confundem com coincidências.'],
-  ['Dobra de Luz', 'homo-magi', 'ilusionismo', 'gotham fawcett metro', 'performista detetive novato', 'arcana independente comunidade', 'verdade casa vida', 'foco alcance', 'Usa ilusões para esconder quem precisa de tempo para escapar. Sua atividade civil ajuda a explicar por que costuma estar no local.'],
-  ['Vereda', 'mitico', 'o-verde', 'opal blue harbor', 'avatar-escolhido emissario-da-paz viajante', 'arcana comunidade', 'ponte dignidade casa', 'ritual', 'Tem um acordo com uma força viva da região. A proteção do lugar mantém esse vínculo ativo.'],
-  ['Passagem Noturna', 'mitico', 'manipulacao-de-sombras', 'gotham opal fawcett', 'avatar-escolhido detetive anti-heroi', 'arcana independente', 'livre reparar verdade', 'ritual', 'Traz a lembrança de um mundo quase esquecido em troca do acesso a suas sombras.'],
-  ['Farol de Vidro', 'kryptoniano', 'voo', 'metro torre blue', 'campeao-do-amanha viajante herdeiro-do-manto', 'liga resgate', 'legado vida casa', 'krypt', 'Aprendeu a voar em resgates discretos antes de se apresentar à Liga. Procura um lugar próprio na Terra.'],
-  ['Contrapeso', 'kryptoniano', 'superforca', 'metro ivy torre', 'campeao-do-amanha enfurecido novato', 'resgate cientifica liga', 'vida reparar dignidade', 'krypt', 'Volta a locais em que seu primeiro impulso ajudou a salvar pessoas, mas deixou um custo para quem mora ali.'],
-  ['Memória Clara', 'marciano', 'telepatia', 'metro gotham torre', 'emissario-da-paz detetive viajante', 'liga cientifica independente', 'ponte verdade casa', 'fogo', 'Escuta quem pede ajuda durante crises e procura estabelecer limites claros para o acesso a memórias.'],
-  ['Papel de Seda', 'marciano', 'metamorfose-corporal', 'gotham blud star', 'detetive viajante revolucionario', 'independente liga comunidade', 'dignidade verdade livre', 'fogo', 'Atravessa ambientes nos quais uma aparência conhecida chamaria atenção demais. Mantém amizades que conhecem seu rosto real.'],
-  ['Oficina Zero', 'construto', 'tecnopatia', 'ivy metro central', 'genio revolucionario viajante', 'cientifica independente comunidade', 'livre verdade vida', 'recurso foco', 'Detecta falhas em serviços essenciais e quer decidir por conta própria qual solicitação investigar primeiro.'],
-  ['Guarda-Fio', 'construto', 'exoesqueleto', 'metro ivy blud', 'genio campeao-do-amanha soldado-da-causa', 'resgate cientifica liga', 'livre vida casa', 'recurso teste', 'Projetado para inspeções de risco, passou a coordenar equipes humanas antes de completar sua própria reconstrução.'],
-  ['Aro de Chuva', 'construto', 'disparo-energetico', 'ivy star central', 'genio herdeiro-do-manto revolucionario', 'cientifica resgate independente', 'reparar livre vida', 'recurso excesso', 'Seu emissor foi construído para abrir saídas em zonas isoladas. A pessoa que o projetou deixou instruções contraditórias.'],
-  ['Trama', 'clone', 'superforca', 'metro ivy torre', 'herdeiro-do-manto revolucionario novato', 'cientifica independente liga', 'livre legado verdade', 'teste juramento', 'Encontrou gente que se lembra de sua matriz de um jeito que não consta nos registros do laboratório.'],
-  ['Faísca de Revezamento', 'velocista', 'forca-de-aceleracao', 'central keystone blue', 'novato herdeiro-do-manto campeao-do-amanha', 'resgate titans liga', 'vida legado casa', 'frio', 'Mapeia caminhos seguros para que equipes locais consigam manter uma evacuação depois de sua passagem.'],
-  ['Minuto Perdido', 'velocista', 'intangibilidade', 'central keystone metro', 'detetive viajante herdeiro-do-manto', 'cientifica independente liga', 'verdade reparar legado', 'frio', 'Reconstrói o trajeto de vítimas de um incidente estranho, passando por lugares que ainda não foram reabertos.'],
-  ['Faixa de Sol', 'tamaraneano', 'disparo-energetico', 'torre metro coast', 'viajante emissario-da-paz novato', 'titans liga diplomatica', 'ponte livre casa', 'sombra', 'Oferece ajuda em operações que precisam equilibrar choque de culturas e risco em campo.'],
-  ['Ponte Solar', 'tamaraneano', 'voo', 'torre them coast', 'emissario-da-paz campeao-do-amanha viajante', 'diplomatica liga resgate', 'ponte vida casa', 'sombra', 'Deu início a uma rota de auxílio entre a Terra e pessoas deslocadas que conheceu longe daqui.'],
-  ['Mestre de Altura', 'thanagariano', 'voo', 'torre coast opal', 'soldado-da-causa viajante emissario-da-paz', 'liga oa resgate', 'ponte reparar vida', 'recurso juramento', 'Trabalha com salvamento aéreo enquanto tenta pôr em prática o que aprendeu fora das forças de Thanagar.'],
-  ['Vetor de Aço', 'thanagariano', 'armas-brancas', 'coast star torre', 'soldado-da-causa anti-heroi herdeiro-do-manto', 'liga independente oa', 'reparar legado livre', 'juramento recurso', 'Transformou um equipamento antigo de sua corporação em ferramenta para proteger rotas de transporte.'],
-  ['Janela da Fonte', 'novo-deus', 'invulnerabilidade', 'gene torre metro', 'viajante avatar-escolhido emissario-da-paz', 'liga diplomatica oa', 'ponte vida livre', 'radion', 'Chegou para colaborar com resgates que atravessam mundos e quer saber como a Terra lida com o poder que recebeu.'],
-  ['Sinal da Fonte', 'novo-deus', 'voo', 'gene torre coast', 'nobre viajante campeao-do-amanha', 'liga oa diplomatica', 'ponte legado vida', 'radion', 'Serve de contato entre equipes terrestres e viajantes que chegam pelas rotas da Nova Gênese.'],
-  ['Rastro de Chuva', 'meta-animal', 'olfato-especial', 'gorila blud harbor', 'detetive viajante anti-heroi', 'independente resgate liga', 'verdade casa vida', 'estimulo', 'Percebe rastros que a cidade apaga depressa e aprendeu a seguir pistas sem depender de vigilância permanente.'],
-  ['Unha de Carvalho', 'meta-animal', 'presas-garras', 'gorila blue harbor', 'enfurecido campeao-do-amanha viajante', 'resgate independente comunidade', 'casa livre vida', 'estimulo', 'Aprendeu a usar ferramentas naturais para abrir acessos durante desastres e tem uma comunidade que conhece sua história.'],
-  ['Campo Seguro', 'metahumano', 'campo-de-forca', 'metro central ivy', 'campeao-do-amanha novato revolucionario', 'resgate liga comunidade', 'vida dignidade casa', 'foco excesso', 'Sustenta corredores de evacuação quando as estruturas normais falham e quer aprender a proteger mais de um ponto de cada vez.'],
-  ['Quebra de Gelo', 'metahumano', 'criocinese', 'central harbor blud', 'novato revolucionario detetive', 'resgate comunidade independente', 'reparar vida verdade', 'excesso alcance', 'Aprendeu a conter vazamentos e desmoronamentos com gelo rápido. A mesma habilidade pode tornar um lugar escorregadio para os outros.'],
-  ['Órbita Curta', 'metahumano', 'manipulacao-de-gravidade', 'ivy metro torre', 'genio novato viajante', 'cientifica resgate liga', 'reparar vida livre', 'foco alcance', 'Em crises, muda o peso aparente de estruturas e cargas, mas é cobrado pela equipe a medir o alcance antes de agir.'],
-  ['Última Luz', 'metahumano', 'precognicao', 'gotham metro central', 'detetive avatar-escolhido revolucionario', 'independente liga comunidade', 'verdade reparar dignidade', 'foco teste', 'Teve visões de uma crise que ninguém conseguiu confirmar e agora busca provas com a ajuda das pessoas afetadas.'],
-  ['Coral Vivo', 'metahumano', 'hidrocinese', 'vanguard', 'experimento revolucionario novato', 'aurora comunidade resgate', 'livre casa reparar', 'excesso teste', 'Uma alteração inesperada mudou como lida com as águas da cidade. Quer saber quem pesquisava a região antes do acidente.', true],
-  ['Sinal de Falha', 'construto', 'tecnopatia', 'vanguard', 'experimento genio viajante', 'aurora cientifica independente', 'livre verdade reparar', 'recurso teste', 'A rede local reconheceu seu sinal antes que alguém descobrisse quem havia alterado seu corpo.', true],
-];
+const coreLimits = {
+  kryptoniano: 'krypt', velocista: 'frio', marciano: 'fogo', 'novo-deus': 'radion',
+  tamaraneano: 'sombra', 'meta-animal': 'estimulo',
+};
+const intrinsicLimits = Object.values(coreLimits);
+const places = [...new Set([...Object.keys(placeAliases), ...scenePlaces.map((entry) => {
+  const key = entry.id.slice(7);
+  return Object.keys(placeAliases).find((alias) => placeAliases[alias] === key) ?? key;
+})])].filter(place);
+const teamTheme = { liga: 'cosmic', comunidade: 'city', titans: 'city', cientifica: 'science',
+  diplomatica: 'cosmic', arcana: 'magic', resgate: 'city', oa: 'cosmic', rapina: 'street',
+  sociedade: 'city', desafiadores: 'science', aurora: 'sea' };
+const powerTheme = {
+  aquamancia: 'sea', hidrocinese: 'sea', 'tridente-de-poseidon': 'sea',
+  'forca-de-aceleracao': 'speed', 'ataque-supersonico': 'speed', 'manipulacao-cronal': 'speed',
+  'empatia-animal': 'wild', 'mimetismo-animal': 'wild', 'o-verde': 'wild', 'presas-garras': 'wild',
+  'anel-do-lanterna-verde': 'cosmic', 'anel-da-lanterna-violeta': 'cosmic', 'consciencia-cosmica': 'cosmic',
+};
+const originTheme = {
+  atlante: 'sea', amazona: 'magic', 'homo-magi': 'magic', mitico: 'magic', humano: 'street',
+  construto: 'science', clone: 'science', 'meta-animal': 'wild', velocista: 'speed',
+  kryptoniano: 'cosmic', marciano: 'cosmic', 'novo-deus': 'cosmic', tamaraneano: 'cosmic', thanagariano: 'cosmic',
+};
+const archetypeTheme = {
+  'anti-heroi': 'street', 'cavaleiro-das-trevas': 'street', detetive: 'street', genio: 'science',
+  'avatar-escolhido': 'magic', 'emissario-da-paz': 'cosmic', viajante: 'cosmic', experimento: 'science',
+  'campeao-do-amanha': 'city', novato: 'city', revolucionario: 'city',
+};
+const driveTheme = { dignidade: 'city', reparar: 'street', ponte: 'cosmic', legado: 'magic',
+  casa: 'city', verdade: 'science', vida: 'sea', livre: 'wild' };
 
-const split = (value) => value.split(' ');
-function playablePowers(origin, first) {
-  const starting = newSheet({ origin });
-  return powers.filter((power) => !blockedByOrigin(starting, power)).map((power) => power.id)
-    .toSorted((a, b) => Number(b === first) - Number(a === first));
+for (const entry of dcEntries.filter((item) => item.category === 'teams')) {
+  if (Object.values(teams).some((team) => team.name.includes(entry.name) || entry.name.includes(team.name))) continue;
+  teams[entry.id] = { id: entry.id, name: 'Contato com ' + entry.name,
+    detail: 'Defina quem da equipe conhece o herói e por quê.' };
+  teamTheme[entry.id] = entry.theme;
 }
 
-const merge = (first, more) => [...new Set([...first, ...more])];
-const coreArchetypes = archetypes.filter((item) => item.source !== 'Vanguard Bay').map((item) => item.id);
-const recipes = recipeRows.map(([name, origin, power, places, archetypeNames, links, motivation, drawbacks, story, expansion = false]) => {
-  const preferredPlaces = split(places);
-  const themes = new Set(preferredPlaces.map((id) => place(id)?.theme));
-  const relatedPlaces = expansion ? [] : scenePlaces.filter((entry) => themes.has(entry.theme))
-    .map((entry) => Object.keys(placeAliases).find((key) => placeAliases[key] === entry.id.slice(7)) ?? entry.id.slice(7));
-  const relationships = [themes.has('street') && 'rapina', themes.has('city') && 'sociedade', themes.has('science') && 'desafiadores'].filter(Boolean);
-  return {
-    name, origin: [origin], archetype: merge(split(archetypeNames), coreArchetypes), power: playablePowers(origin, power),
-    place: merge(preferredPlaces, relatedPlaces), team: merge(split(links), relationships),
-    drive: split(motivation), limit: split(drawbacks), story, expansion,
-    preferred: { power, archetype: split(archetypeNames), place: preferredPlaces },
-  };
-});
+Object.assign(limits, index([
+  ['vulnerabilidade', 'Vulnerabilidade', 'Vulnerabilidade. Escolha o elemento, material ou fenômeno que afeta o herói.'],
+  ['fraqueza', 'Fraqueza', 'Fraqueza. Defina o que deixa o herói debilitado e quando isso acontece.'],
+  ['anulacao', 'Anulação', 'Anulação. Descreva o que impede o personagem de usar um poder.'],
+  ['debilitacao', 'Debilitação', 'Debilitação. Escolha uma situação em que a capacidade fica enfraquecida.'],
+  ['impossibilidade', 'Impossibilidade', 'Impossibilidade. Anote o que a capacidade é incapaz de fazer.'],
+]));
 
 export function normalizeDraft(raw = {}) {
   return {
@@ -151,23 +132,78 @@ export function normalizeDraft(raw = {}) {
   };
 }
 
-function eligible(draft, fixed) {
-  return recipes.filter((recipe) => {
-    if (recipe.expansion && !draft.expansion) return false;
-    return Object.entries(fixed).every(([field, value]) => recipe[field].includes(value));
-  });
+const stageKeys = {
+  origin: Object.keys(originById), archetype: archetypes.map(({ id }) => id), power: powers.map(({ id }) => id),
+  place: places, team: Object.keys(teams), drive: Object.keys(drives), limit: Object.keys(limits),
+};
+const originSheets = Object.fromEntries(Object.keys(originById).map((origin) => [origin, newSheet({ origin })]));
+
+function legal(draft, picks) {
+  const { origin, archetype, power, place: base, team, limit } = picks;
+  if (!draft.expansion && (archetypeById[archetype]?.source === 'Vanguard Bay' || base === 'vanguard' || team === 'aurora')) return false;
+  const spec = powerById[power];
+  if (origin && spec && blockedByOrigin(originSheets[origin], spec)) return false;
+  if (!origin && power && limit) return Object.keys(originById).some((id) => legal(draft, { ...picks, origin: id }));
+  if (origin && limit) {
+    if (coreLimits[origin]) return limit === coreLimits[origin];
+    if (intrinsicLimits.includes(limit)) return false;
+    if (origin === 'mitico') return limits[limit].detail.startsWith('Vulnerabilidade.');
+    if (limit === 'recurso' && spec && spec.group === 'Superpoder') return false;
+    if (limit === 'alcance' && ['voo', 'autossustento', 'regeneracao', 'invulnerabilidade', 'resistencia-aprimorada',
+      'forma-gigante', 'forma-minuscula', 'velocidade-sobre-humana', 'supersalto'].includes(power)) return false;
+  }
+  return true;
 }
 
 function fixedPicks(draft, stage, preserve = true) {
   const earlier = preserve && stage ? stageIds.slice(0, stageIds.indexOf(stage)) : [];
-  const fixed = [...new Set([...draft.locks, ...earlier])];
-  return Object.fromEntries(fixed.filter((id) => id !== stage && draft.picks[id]).map((id) => [id, draft.picks[id]]));
+  return Object.fromEntries([...new Set([...draft.locks, ...earlier])]
+    .filter((id) => id !== stage && draft.picks[id]).map((id) => [id, draft.picks[id]]));
+}
+
+function optionTheme(stage, key) {
+  const power = powerById[key];
+  switch (stage) {
+    case 'origin': return originTheme[key];
+    case 'archetype': return archetypeTheme[key];
+    case 'power': return powerTheme[key] ?? ({ Magia: 'magic', Tecnologia: 'science', 'Treinamento Marcial': 'street' })[power?.group];
+    case 'place': return place(key)?.theme;
+    case 'team': return teamTheme[key];
+    case 'drive': return driveTheme[key];
+    default: return undefined;
+  }
+}
+
+function chanceWeight(draft, stage, value, fixed) {
+  const theme = optionTheme(stage, value);
+  const ref = dcById[draft.ref];
+  const matches = theme ? Object.entries(fixed).filter(([id, key]) => optionTheme(id, key) === theme).length : 0;
+  let weight = 1 + matches * 2 + (theme && theme === ref?.theme ? 2 : 0);
+  if (stage === 'place' && place(value)?.id === ref?.id) weight += 4;
+  if (stage === 'power' && fixed.origin) {
+    if (inOriginKit(originSheets[fixed.origin], powerById[value])) weight += 4;
+    if (originBenefits(originSheets[fixed.origin]).powers[value]) weight += 2;
+  }
+  if (stage === 'limit' && fixed.power) {
+    const group = powerById[fixed.power]?.group;
+    if ((group === 'Tecnologia' || group === 'Artefato') && ['recurso', 'anulacao'].includes(value)) weight += 4;
+    if (group === 'Magia' && ['ritual', 'foco', 'vulnerabilidade'].includes(value)) weight += 4;
+    if (group === 'Treinamento Marcial' && ['alcance', 'juramento', 'mediacao'].includes(value)) weight += 4;
+    if (group === 'Superpoder' && ['foco', 'excesso', 'debilitacao'].includes(value)) weight += 4;
+  }
+  return weight;
 }
 
 export function available(draft, id, preserve = true) {
   const fixed = fixedPicks(draft, id, preserve);
-  const values = [...new Set(eligible(draft, fixed).flatMap((item) => item[id]))];
-  return values.map((value) => ({ ...stageOptions[id](value), key: value }))
+  const keys = draft.locks.includes(id) && draft.picks[id] ? [draft.picks[id]] : stageKeys[id];
+  return keys.filter((value) => legal(draft, { ...fixed, [id]: value }))
+    .map((value) => {
+      const option = stageOptions[id](value);
+      const detail = id === 'power' && fixed.origin ?
+        (inOriginKit(originSheets[fixed.origin], option) ? 'Do kit da Origem' : 'Fora do kit da Origem') : '';
+      return { ...option, key: value, detail: detail || option.detail, weight: chanceWeight(draft, id, value, fixed) };
+    })
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
@@ -175,49 +211,37 @@ export function draftOption(stage, id) {
   return stageOptions[stage]?.(id);
 }
 
-function themeWeight(recipe, draft) {
-  const reference = dcById[draft.ref];
-  if (!reference) return 1;
-  if (recipe.place.some((id) => place(id)?.id === reference.id)) return 8;
-  return recipe.place.some((id) => place(id)?.theme === reference.theme) ? 3 : 1;
-}
-
 export function compatibleDraft(draft) {
-  return eligible(draft, draft.picks).length > 0;
+  return legal(draft, draft.picks);
 }
 
 export function settle(draft, active, chosen, preserveExisting = Boolean(active)) {
   if (active && draft.locks.includes(active) && chosen !== draft.picks[active]) return null;
-  const fixed = fixedPicks(draft, active, preserveExisting);
-  if (active && chosen) fixed[active] = chosen;
-  let pool = eligible(draft, fixed);
-  if (!pool.length) return null;
-  if (preserveExisting) {
-    const preserved = (recipe) => stageIds.filter((id) => id !== active && recipe[id].includes(draft.picks[id])).length;
-    const mostCompatible = Math.max(...pool.map(preserved));
-    pool = pool.filter((recipe) => preserved(recipe) === mostCompatible);
+  const picks = fixedPicks(draft, active, preserveExisting);
+  const working = { ...draft, picks };
+  if (active) {
+    const options = available(working, active, preserveExisting);
+    const selected = chosen ? options.find((item) => item.key === chosen) : options.length && weightedChoice(options);
+    if (!selected) return null;
+    picks[active] = selected.key;
   }
-  const recipe = weightedChoice(pool.map((item) => ({ ...item, weight: themeWeight(item, draft) })));
-  const picks = {};
+  if (!legal(draft, picks)) return null;
   for (const id of stageIds) {
-    const previous = draft.picks[id];
-    const options = recipe[id];
-    if (fixed[id]) picks[id] = fixed[id];
-    else if (preserveExisting && options.includes(previous)) picks[id] = previous;
-    else if (!preserveExisting || id === active) {
-      picks[id] = weightedChoice(options.map((value) => ({
-        value, weight: recipe.preferred[id] === value || recipe.preferred[id]?.includes(value) ? 3 : 1,
-      }))).value;
+    if (picks[id]) continue;
+    if (preserveExisting) {
+      const old = draft.picks[id];
+      if (old && legal(draft, { ...picks, [id]: old })) picks[id] = old;
+    } else {
+      const options = available(working, id);
+      if (!options.length) return null;
+      picks[id] = weightedChoice(options).key;
     }
   }
-  return { ...draft, picks };
+  return working;
 }
 
 export function currentConcept(draft) {
-  if (!stageIds.every((id) => draft.picks[id])) return null;
-  const options = eligible(draft, draft.picks);
-  const recipe = options.find((item) => item.preferred.power === draft.picks.power) ?? options[0];
-  if (!recipe) return null;
+  if (!stageIds.every((id) => draft.picks[id]) || !compatibleDraft(draft)) return null;
   const power = powerById[draft.picks.power];
   const city = place(draft.picks.place);
   const team = teams[draft.picks.team];
@@ -225,56 +249,30 @@ export function currentConcept(draft) {
   const drawback = limits[draft.picks.limit];
   const origin = originById[draft.picks.origin];
   const archetype = archetypeById[draft.picks.archetype];
-  const givenName = recipe.preferred.power === power.id;
-  const firstCase = {
-    science: 'um fenômeno que a equipe local ainda tenta explicar', street: 'um caso que deixou o bairro sem respostas',
-    city: 'uma emergência que mobiliza moradores da região', speed: 'um incidente que deixou pistas em locais afastados',
-    sea: 'um chamado de socorro ligado às águas da região', cosmic: 'um pedido de ajuda que atravessa fronteiras planetárias',
-    magic: 'um acontecimento que escapa às explicações habituais', wild: 'um conflito entre o território local e quem chega de fora',
-  };
-  const situation = givenName ? recipe.story : 'Em ' + city.name + ', o primeiro chamado envolve ' +
-    (firstCase[city.theme] ?? 'um problema que já afeta a comunidade') + '. O herói recorre a ' + power.name + ' durante a missão.';
-  return {
-    name: givenName ? recipe.name : 'Herói de ' + city.name, power, city, team, drive, drawback,
-    text: [situation, team.detail, drive.detail].join(' '), origin, archetype,
-  };
+  return { power, city, team, drive, drawback, origin, archetype };
 }
 
 export function conceptToSheet(draft) {
   const idea = currentConcept(draft);
   if (!idea) return null;
   const seed = {
-    name: idea.name, place: idea.city.name, team: idea.team.name,
-    concept: idea.text, mission: idea.drive.name, tier: draft.tier,
+    place: idea.city.name, team: idea.team.name,
+    mission: idea.drive.name, tier: draft.tier,
     origin: idea.origin.id, archetype: idea.archetype.id, expansion: draft.expansion,
-    limitName: idea.drawback.name, limitNote: idea.drawback.detail,
-    limitType: limitationTypes.find((type) => idea.drawback.detail.startsWith(type + '.')) ?? '',
+    limitName: idea.origin.limit ? '' : idea.drawback.name,
+    limitType: idea.origin.limit ? '' : limitationTypes.find((type) => idea.drawback.detail.startsWith(type + '.')) ?? '',
     powers: [{ id: uid(), key: idea.power.id, grade: 1 }],
     inspiration: [...new Set([draft.ref, idea.city.id].filter(Boolean))],
   };
-  if (seed.origin === 'humano') {
-    seed.originKnowledge = idea.power.group === 'Tecnologia' ? 'tecnologia' : 'investigacao';
-    seed.humanTrait = 'contato-confiavel';
-  }
-  if (seed.origin === 'mitico') seed.mythicSource = 'Vínculo com a força que guarda o lugar onde o herói atua.';
-  if (idea.power.id === 'treinamento-adicional') {
-    seed.powers.unshift({ id: uid(), key: 'artes-marciais', grade: 1 });
-  }
   if (seed.origin === 'clone') {
     if (idea.power.group === 'Superpoder') seed.cloneExtra = idea.power.id;
     else seed.cloneKit = [seed.powers[0].key];
-  }
-  if (idea.power.id === 'equipamento-unico') {
-    seed.powers[0].embeddedPower = 'campo-de-forca';
-    seed.powers[0].equipmentKind = 'Apetrecho';
-    seed.powers[0].name = 'Dispositivo de proteção';
-    seed.powers[0].equipped = true;
   }
   if (idea.power.group === 'Artefato' && !inOriginKit(newSheet(seed), idea.power) && idea.power.id !== 'equipamento-unico') {
     seed.traits = [{ id: uid(), key: 'portador' }];
   }
   const sheet = newSheet(seed);
-  const free = idea.power.id === 'treinamento-adicional' ? powerById['artes-marciais'] : idea.power;
-  if (inOriginKit(sheet, free) && !originBenefits(sheet).powers[free.id] && free.id !== 'equipamento-unico') sheet.freePower = free.id;
+  const free = idea.power;
+  if (inOriginKit(sheet, free) && !originBenefits(sheet).powers[free.id] && !['equipamento-unico', 'treinamento-adicional'].includes(free.id)) sheet.freePower = free.id;
   return sheet;
 }

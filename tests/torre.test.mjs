@@ -4,7 +4,7 @@ import { hasWorkspaceData, mergeWorkspace } from '../app/address-transfer.mjs';
 import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle } from '../app/concept.mjs';
 import { categoryById, dcEntries } from '../app/dc-data.mjs';
 import { origins, powers, tiers } from '../app/entropy-data.mjs';
-import { calculate, equipmentCost, newSheet } from '../app/entropy.mjs';
+import { calculate, equipmentCost, newSheet, sheetIssues } from '../app/entropy.mjs';
 import { applyInterlude, conditionAt, conditionCount, finishScene, newTurn, recoverChoices, recoverDetermination, setCurrentDetermination } from '../app/play.mjs';
 import { randomIndex } from '../app/randomness.mjs';
 import { choiceCount, choicesForPower, referenceForPower, statuses, uniqueEquipmentPowers } from '../app/rule-options.mjs';
@@ -229,4 +229,24 @@ test('o JSON exportado importa todos os registros de um arquivo pessoal grande',
   const imported = parseBackup(createBackup(sheets));
   assert.equal(imported.length, sheets.length);
   assert.equal(imported.at(-1).name, sheets.at(-1).name);
+});
+
+test('a Origem muda o catálogo e o peso dos Poderes sem excluir combinações permitidas', () => {
+  const draft = normalizeDraft({ picks: { origin: 'novo-deus' } });
+  const choices = available(draft, 'power');
+  assert.ok(choices.some(({ key }) => key === 'presas-garras'));
+  assert.ok(choices.find(({ key }) => key === 'voo').weight > choices.find(({ key }) => key === 'presas-garras').weight);
+  assert.deepEqual(available(draft, 'limit').map(({ key }) => key), ['radion']);
+  assert.equal(available(normalizeDraft({ picks: { origin: 'humano' } }), 'power').some(({ key }) => key === 'voo'), false);
+});
+
+test('a revisão bloqueia escolhas faltantes e exige registro das regras de Homebrew', () => {
+  const hero = {
+    name: 'Aurora', origin: 'novo-deus', archetype: 'viajante', skills: ['Olhar do Forasteiro', 'Lá Na Minha Terra…'],
+  };
+  assert.deepEqual(sheetIssues(newSheet(hero)), []);
+  const custom = { ...hero, powers: [{ name: 'Eco', pax: 3, note: 'Escuta sons do outro lado de portas.' }] };
+  assert.ok(sheetIssues(newSheet(custom)).some((value) => value.includes('habilite Homebrew')));
+  assert.ok(sheetIssues(newSheet({ ...custom, homebrew: true })).some((value) => value.includes('Editor')));
+  assert.deepEqual(sheetIssues(newSheet({ ...custom, homebrew: true, homebrewNote: 'Eco aprovado pelo Editor.' })), []);
 });

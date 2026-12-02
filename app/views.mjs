@@ -1,24 +1,24 @@
-import { art, categories, categoryById, dcById, dcEntries, links, randomWiki } from './dc-data.mjs';
+import { art, categories, categoryById, dcById, dcEntries, illustrationFor, links, randomWiki } from './dc-data.mjs';
 import { available, currentConcept, draftOption, stages } from './concept.mjs';
 import { archetypeById, originById, tierOrder, tiers } from './entropy-data.mjs';
-import { calculate } from './entropy.mjs';
+import { calculate, sheetIssues } from './entropy.mjs';
 import { badge, button, esc, external, icon, link, options } from './ui.mjs';
 
 const areas = [
   { name: 'DC Random', icon: 'shuffle', path: '/random', theme: 'blue', image: 'random', action: 'Sortear referências',
     body: 'Encontre personagens, lugares, relíquias e histórias nas fontes da DC.' },
   { name: 'DC Roletas', icon: 'wheel', path: '/roletas', theme: 'gold', image: 'roletas', action: 'Girar roletas',
-    body: 'Combine origem, poderes e motivações para criar um personagem que faça sentido.' },
+    body: 'Sorteie a origem, os poderes e os vínculos do seu herói.' },
   { name: 'Fichas de Herói', icon: 'sheet', path: '/fichas', theme: 'mint', image: 'fichas', action: 'Abrir fichas',
     body: 'Crie e acompanhe seus heróis de Justice League Unlimited RPG.' },
 ];
 const home = { name: 'Início', icon: 'home', path: '/' };
 
 export function header(route) {
-  return '<div class="top-inner"><a class="brand" href="/"><img src="/assets/emblema.svg" width="39" height="39" alt=""><span><strong>Torre de Vigilância</strong><small>JUSTICE LEAGUE UNLIMITED RPG</small></span></a>' +
+  return '<div class="top-inner"><a class="brand" href="/"><img src="/assets/jlu.png" width="79" height="29" alt=""><span><strong>Torre de Vigilância</strong><small>JUSTICE LEAGUE UNLIMITED RPG</small></span></a>' +
     '<nav class="top-nav" aria-label="Navegação principal">' +
     [home, ...areas].map((item) => '<a href="' + item.path + '"' + (route === item.path ? ' aria-current="page"' : '') + '>' + icon(item.icon) + '<span>' + item.name + '</span></a>').join('') +
-    '</nav><a class="top-source" href="/fontes" ' + (route === '/fontes' ? 'aria-current="page"' : '') + '>' + icon('book') + '<span>Fontes</span></a></div>';
+    '</nav><a class="top-source" href="/manual" ' + (route === '/manual' ? 'aria-current="page"' : '') + '>' + icon('book') + '<span>Manual</span></a></div>';
 }
 
 export function footer() {
@@ -44,7 +44,7 @@ function inlineSheet(sheet) {
   return '<button type="button" class="sheet-mini" data-action="open-sheet" data-id="' + esc(sheet.id) + '"><span class="mini-icon">' +
     (sheet.portrait ? '<img src="' + esc(sheet.portrait) + '" alt="">' : icon('sheet')) + '</span><span><strong>' + esc(sheet.name || 'Herói sem nome') +
     '</strong><small>' + esc(facts) + '</small></span><span class="mini-state" title="Estado da ficha">' +
-    (stats.errors.length ? 'Revisar' : stats.warnings.length ? 'Rascunho' : 'Pronta') + '</span></button>';
+    (sheetIssues(sheet, stats).length ? 'Rascunho' : sheet.homebrew ? 'Homebrew' : 'Pronta') + '</span></button>';
 }
 
 export function homeView(workspace) {
@@ -79,10 +79,14 @@ function resultCard(item, workspace, category, canDraw) {
   if (!item) return '<div class="random-empty"><span class="empty-icon">' + icon('shuffle') + '</span><h2>Pronto para sortear</h2><p>O resultado aparece aqui com a fonte para você explorar.</p></div>';
   const ico = categoryById[item.category];
   const saved = workspace.bookmarks.includes(item.id);
-  return '<article class="random-result" tabindex="-1" aria-labelledby="random-heading"><div class="random-visual' + (item.image ? '' : ' result-art') + '">' +
-    (item.image ? '<img src="' + esc(item.image) + '" alt="" decoding="async">' : '') + '<span>' + icon(ico?.icon ?? 'book') + '</span></div><div class="random-copy">' +
+  const illustration = illustrationFor(item);
+  const visual = illustration ? '<figure class="random-visual"><img src="' + esc(illustration.src) +
+    '" alt="" decoding="async" referrerpolicy="no-referrer"><figcaption>' +
+    external(illustration.href, illustration.label, 'inline-link') + '</figcaption></figure>' : '';
+  return '<article class="random-result' + (illustration ? '' : ' no-art') +
+    '" tabindex="-1" aria-labelledby="random-heading">' + visual + '<div class="random-copy">' +
     '<div class="badges">' + badge(ico?.label ?? 'DC Comics', 'blue') + (item.current ? badge('Fase atual', 'gold') : '') + '</div><h2 id="random-heading">' + esc(item.name) + '</h2>' +
-    (item.text ? '<p>' + esc(item.text) + '</p>' : '<p>Entrada do diretório de personagens, equipes e locais da DC.</p>') +
+    (item.text ? '<p>' + esc(item.text) + '</p>' : '') +
     (item.original ? '<p class="muted fine">' + esc(item.original) + '</p>' : '') +
     '<div class="button-row">' + external(item.url, item.source ?? 'Abrir fonte', 'btn primary') +
     button('Usar nas roletas', 'use-reference', 'wheel', 'btn', 'data-id="' + esc(item.id) + '"') +
@@ -128,8 +132,8 @@ export function roletasView(draft) {
   const selected = choices.find((item) => item.key === draft.picks[stage.id]);
   const locked = draft.locks.includes(stage.id);
   const started = Object.keys(draft.picks).length > 0;
-  const canSpinAll = draft.locks.length < stages.length && available(draft, stage.id, false).length > 0;
-  return pageHeading('DC Roletas', 'Gire uma escolha ou gere um conceito completo para levar à ficha.', 'wheel', 'gold') +
+  const canSpinAll = draft.locks.length < stages.length;
+  return pageHeading('DC Roletas', 'Gire na ordem que preferir. As escolhas anteriores e as fixadas mudam as próximas opções.', 'wheel', 'gold') +
     '<div class="roleta-toolbar panel"><label class="field tier-select">Tier<select data-draft="tier">' +
     options(tierOrder.map((id) => ({ id, name: id + ' · ' + tiers[id].name })), draft.tier) + '</select></label>' +
     '<label class="checkbox"><input type="checkbox" data-draft="expansion"' + (draft.expansion ? ' checked' : '') + '> Incluir prévia de Vanguard Bay</label>' +
@@ -143,7 +147,7 @@ export function roletasView(draft) {
     icon('wheel') + (locked ? 'Fixada' : 'Girar') + '</button></div><div class="wheel-result"><div aria-live="polite">' +
     (selected ? '<span>Resultado</span><strong>' + esc(selected.name) + '</strong>' : choices.length ?
       '<p class="muted">Gire ou escolha uma opção da lista.</p>' : '<p class="muted">Mude uma escolha anterior ou desafixe uma roleta para abrir novas combinações.</p>') +
-    '</div>' + (selected && !idea ? button('Próxima roleta', 'next-stage', 'arrow', 'btn compact') : '') + '</div></section>' +
+    '</div>' + (selected && !idea ? button('Próxima roleta', 'next-stage', null, 'btn compact') : '') + '</div></section>' +
     '<section class="panel concept-panel"><div class="row-heading"><h2>Seu personagem</h2></div><div class="stage-list">' +
     stages.map((item) => {
       const fixed = draft.locks.includes(item.id);
@@ -155,7 +159,7 @@ export function roletasView(draft) {
         '" aria-label="' + (fixed ? 'Desafixar ' : 'Fixar ') + item.name + '" aria-pressed="' + fixed + '" data-action="lock" data-id="' + item.id + '"' +
         (value ? '' : ' disabled') + '>' + icon(fixed ? 'lock' : 'unlock') + '</button></div>';
     }).join('') + '</div>' +
-    (idea ? '<div class="concept-preview"><p class="eyebrow gold">CONCEITO</p><h3>' + esc(idea.name) + '</h3><p>' + esc(idea.text) + '</p><p class="fine"><b>Limitação</b> ' + esc(idea.drawback.detail) + '</p></div>' : '') +
+    (idea ? '<div class="concept-preview"><h3>Antes de levar para a ficha</h3><p>' + esc(idea.drawback.detail) + '</p></div>' : '') +
     '<div class="button-row">' + button('Levar para ficha', 'concept-sheet', 'sheet', 'btn primary', idea ? '' : 'disabled') +
     (started ? button('Limpar escolhas', 'reset-concept', 'x', 'btn subtle') : '') + '</div></section></div>';
 }
@@ -165,7 +169,7 @@ const sourceCard = (name, description, url, label = 'Abrir fonte') => '<article 
 export function sourcesView() {
   return pageHeading('Fontes e créditos', 'Referências para o universo, as regras e as artes usadas no projeto.', 'book') +
     '<section class="source-section"><div class="row-heading"><h2>Justice League Unlimited RPG</h2></div><div class="source-grid">' +
-    sourceCard('Livro básico em português', 'D20 Culture. Base da ficha: capítulos 3 e 4 para criação e capítulos 6 e 7 para jogo e evolução. Edição consultada em dezembro de 2026.', links.publisher, 'Campanha brasileira') +
+    sourceCard('Livro básico em português', 'D20 Culture. Base da ficha: capítulos 3 e 4 para criação e capítulo 6 para jogo e capítulo 8 para narração. Edição consultada em dezembro de 2026.', links.publisher, 'Campanha brasileira') +
     sourceCard('Vanguard Bay: A Cidade Dourada', 'Prévia oficial. O editor oferece o Arquétipo Experimento e os Traços de Vanguard Bay quando a expansão está ativa. Para Meta-Animal, vale a versão do livro básico.', links.publisher, 'D20 Culture') +
     sourceCard('Materiais de lançamento', 'A campanha internacional reúne atualizações da editora. O Quickplay de agosto, Linhas de Defesa e A Czarnian and a Half servem como referência histórica e de aventura.', links.gamefound, 'Atualizações da campanha') +
     sourceCard('Quickplay e ficha da editora', 'Material introdutório gratuito. Os exemplos de ficha do livro básico orientam os campos e a validação desta ferramenta.', links.quickplay, 'DriveThruRPG') +
@@ -177,6 +181,8 @@ export function sourcesView() {
     sourceCard('História do Universo DC', 'A cronologia oficial conecta a fase atual a outros períodos do universo principal.', links.history, 'Linha do tempo da DC') +
     sourceCard('DC Database', 'Referência comunitária para um sorteio externo no acervo amplo, incluindo outras publicações e continuidades.', links.fandom + 'DC_Comics_Database', 'DC Database') +
     '</div></section><section class="source-section"><div class="row-heading"><h2>Artes</h2></div><div class="source-grid art-grid">' +
+    '<article class="panel art-credit logo-credit"><img src="/assets/jlu.png" alt="Justice League Unlimited"><div><strong>Marca de Justice League Unlimited</strong>' +
+      external(links.publisher, 'Capa do livro básico · DC e D20 Culture', 'inline-link') + '</div></article>' +
     Object.entries(art).map(([key, value]) => '<article class="panel art-credit">' + cardArt(key) + '<div><strong>' + esc(value.credit) +
       '</strong>' + external(value.href, 'Publicação de origem', 'inline-link') + '</div></article>').join('') +
     '</div></section>';

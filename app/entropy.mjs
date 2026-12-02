@@ -1,5 +1,5 @@
 import {
-  archetypeById, attributes, conditions, equipmentById, knowledgeById,
+  archetypeById, attributes, conditions, equipmentById, improvements, knowledgeById, limitationTypes, originElements,
   originById, powerById, tierNumber, tiers, traitById,
 } from './entropy-data.mjs';
 import {
@@ -19,7 +19,7 @@ const safeId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,95}$/.t
 const takeList = (value, length = 100) => Array.isArray(value) ? value.slice(0, length) : [];
 const known = (value, index) => typeof value === 'string' && Object.hasOwn(index, value) ? value : '';
 const textFields = [
-  'name', 'civil', 'place', 'team', 'mission', 'concept', 'history', 'appearance', 'notes',
+  'homebrewNote', 'name', 'civil', 'place', 'team', 'mission', 'concept', 'history', 'appearance', 'notes',
   'limitName', 'limitType', 'limitNote', 'cloneMatrix', 'mythicSource', 'constructUpgrade', 'constructElement',
   'originGift', 'cloneExtra', 'exclusivePower', 'originKnowledge', 'humanTrait', 'freePower',
 ];
@@ -75,6 +75,7 @@ export function normalizeSheet(raw) {
     archetype: known(value.archetype, archetypeById),
     identity: value.identity === 'Pública' ? 'Pública' : 'Secreta',
     expansion: value.expansion === true,
+    homebrew: value.homebrew === true,
     favorite: value.favorite === true,
     earned: integer(value.earned),
     determinationPax: integer(value.determinationPax),
@@ -312,7 +313,7 @@ export function calculate(sheet) {
   }
   if (uniqueItems > Math.max(1, Math.floor(activeAttrs.Espírito / 3))) error('O limite de Equipamentos Únicos portados depende do Espírito. Confira quais o herói leva.');
   if (metaMax > 1) error('Na criação de Metahumano, apenas um Poder pode alcançar o teto do Tier.');
-  if (outsideArtifacts > Number(portador)) warn('Confira o acesso aos Artefatos fora da Origem. O Traço Portador cobre um Artefato.');
+  if (outsideArtifacts > Number(portador)) error('Artefatos fora do kit exigem Portador para cada acesso permitido.');
   for (const key of duplicates(sheet.powers)) {
     if (key !== 'treinamento-adicional' && key !== 'equipamento-unico') error('Poder repetido: ' + (powerById[key]?.name ?? key) + '.');
   }
@@ -360,4 +361,48 @@ export function calculate(sheet) {
     budget, spent, left, costs, attrs: activeAttrs, powerRows, gifts, warnings, errors, maxDeterm, currentDeterm,
     defense, rd: Math.max(0, rd), initiative, attack: attackBonus, die: tier.die,
   };
+}
+
+export function sheetIssues(sheet, stats = calculate(sheet)) {
+  const issues = [...stats.errors, ...stats.warnings.filter((warning) => warning !== 'Há um Grau gratuito do kit disponível.')];
+  if (sheet.homebrew && !sheet.homebrewNote.trim()) issues.push('Registre as regras combinadas com o Editor na etapa Tier.');
+  if (sheet.limitName.trim() && !originById[sheet.origin]?.limit &&
+      (!limitationTypes.includes(sheet.limitType) || !sheet.limitNote.trim())) {
+    issues.push('Escolha o tipo da Limitação e explique quando ela se aplica.');
+  }
+  if (sheet.origin === 'humano' &&
+      (!knowledgeById[sheet.originKnowledge] || traitById[sheet.humanTrait]?.pax !== 4 ||
+        (traitById[sheet.humanTrait]?.expansion && !sheet.expansion))) {
+    issues.push('Use um Conhecimento do catálogo e um Traço Simples disponível para Versatilidade.');
+  }
+  if (sheet.origin === 'clone' &&
+      (!knowledgeById[sheet.originKnowledge] || powerById[sheet.cloneExtra]?.group !== 'Superpoder')) {
+    issues.push('Escolha o Conhecimento herdado e o Superpoder de Algo Mais.');
+  }
+  if (sheet.origin === 'construto' && (!originElements.includes(sheet.constructElement) || !improvements.includes(sheet.constructUpgrade))) {
+    issues.push('Escolha um elemento e uma Melhoria do catálogo do Construto.');
+  }
+  for (const [rows, options, label] of [
+    [sheet.powers, powerById, 'Poder'], [sheet.knowledge, knowledgeById, 'Conhecimento'],
+    [sheet.traits, traitById, 'Traço'], [sheet.equipment, equipmentById, 'Equipamento'],
+  ]) {
+    for (const item of rows) {
+      const spec = options[item.key];
+      const name = item.name.trim() || spec?.name || label + ' sem nome';
+      const variableCost = item.key === 'pedra-filosofal';
+      if (!spec && (!item.name.trim() || item.pax == null || !item.note.trim())) {
+        issues.push('Preencha nome, PAX e efeito de ' + name + '.');
+      }
+      if ((!spec || (item.pax != null && !variableCost)) && !sheet.homebrew) {
+        issues.push(name + ' usa uma opção personalizada. Remova o ajuste ou habilite Homebrew na etapa Tier.');
+      }
+    }
+  }
+  if (!sheet.homebrew && Object.values(sheet.bonus).some(Boolean)) {
+    issues.push('Zere os ajustes manuais em Atributos ou registre a regra em Homebrew.');
+  }
+  if (sheet.attacks.some((attack) => !attack.name.trim() || !attack.damage.trim() || !attack.damageType || !attack.reach.trim())) {
+    issues.push('Preencha nome, dano, tipo e alcance dos ataques cadastrados.');
+  }
+  return [...new Set(issues)];
 }

@@ -3,7 +3,7 @@ import {
   knowledge, knowledgeById, limitationTypes, originById, originElements, origins, powers, powerById,
   tierOrder, tiers, traits, traitById,
 } from './entropy-data.mjs';
-import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, maxPowerGrade, quotePower, sign } from './entropy.mjs';
+import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, maxPowerGrade, quotePower, sheetIssues, sign } from './entropy.mjs';
 import {
   additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, limitationExamples, martialPowers,
   reachOptions, referenceForPower, statuses, uniqueEquipmentKinds, uniqueEquipmentPowers, weaponTypes,
@@ -14,11 +14,15 @@ import { badge, button, esc, external, icon, input, link, options, section, sele
 import { inlineSheet, pageHeading } from './views.mjs';
 
 export const tabs = [
-  ['identity', 'Identidade', 'person'],
-  ['stats', 'Atributos e PAX', 'layers'],
-  ['resources', 'Poderes e recursos', 'zap'],
-  ['play', 'Em jogo', 'target'],
+  ['tier', 'Tier', 'layers', 'Combine o Tier com o Editor. Ele define seus PAX, os valores de combate e os limites de compra.'],
+  ['origin', 'Origem', 'orbit', 'Escolha de onde vêm as capacidades do herói e preencha os benefícios da Origem.'],
+  ['archetype', 'Arquétipo', 'shield', 'Escolha como ele age e marque as Habilidades que quer usar em jogo.'],
+  ['stats', 'Atributos', 'layers', 'Cada aumento de +3 custa 5 PAX dentro do limite do Tier. Confira os valores de combate que mudam com a compra.'],
+  ['powers', 'Poderes', 'zap', 'Comece pelo kit da Origem. Escolha o Grau gratuito e complete as escolhas dos Poderes comprados.'],
+  ['resources', 'Conhecimentos e recursos', 'book', 'Complete o que o herói sabe, o que leva consigo e os ataques que quer ter à mão.'],
+  ['identity', 'Detalhes finais', 'person', 'Dê um nome ao herói. Combine a Limitação com o Editor e registre como ela aparece em jogo.'],
   ['review', 'Revisão', 'check'],
+  ['play', 'Em jogo', 'target'],
 ];
 export const collections = {
   powers: { name: 'Poderes', singular: 'Poder', index: powerById, options: powers, glyph: 'zap' },
@@ -77,8 +81,6 @@ function originBox(sheet) {
 }
 
 function identityView(sheet) {
-  const archetype = archetypeById[sheet.archetype];
-  const eligible = archetypes.filter((item) => item.source !== 'Vanguard Bay' || sheet.expansion || item.id === sheet.archetype);
   const limitList = '<datalist id="limit-examples">' + limitationExamples.map((item) =>
     '<option value="' + esc(item.name) + '">' + esc(item.types.join(' ou ')) + '</option>').join('') + '</datalist>';
   const referenceLinks = sheet.inspiration.map((id) => dcById[id]).filter(Boolean)
@@ -91,17 +93,7 @@ function identityView(sheet) {
     '<div class="form-grid two">' + input('Nome de herói', 'name', sheet.name, 'maxlength="120" placeholder="Nome pelo qual o herói é conhecido"') +
     input('Nome civil', 'civil', sheet.civil, 'maxlength="120"') +
     select('Identidade', 'identity', ['Secreta', 'Pública'], sheet.identity) +
-    select('Tier', 'tier', tierOrder.map((id) => ({ id, name: id + ' · ' + tiers[id].name })), sheet.tier) +
     input('Base de atuação', 'place', sheet.place) + input('Equipe ou afiliação', 'team', sheet.team) + '</div>' + artField, 'person') +
-    section('Origem e Arquétipo', 'Escolha a fonte das capacidades e a maneira de agir do herói.',
-      check('Usar a prévia de Vanguard Bay nesta ficha', 'expansion', sheet.expansion) +
-      '<div class="form-grid two">' + select('Origem', 'origin', origins, sheet.origin, 'Selecione') +
-      select('Arquétipo', 'archetype', eligible, sheet.archetype, 'Selecione') + '</div>' +
-      originBox(sheet) +
-      (archetype ? '<div class="field-brief"><b>Habilidades · ' + archetypeSlots(sheet) + ' disponíveis</b><span>' + esc(archetype.source) +
-        ' · p. ' + archetype.page + '</span><p><b>Limitação do Arquétipo</b> ' + esc(archetype.limit) + '</p><div class="skill-grid">' +
-        archetype.skills.map((item) => '<label class="checkbox"><input type="checkbox" data-skill="' + esc(item) + '" ' +
-          (sheet.skills.includes(item) ? 'checked' : '') + '> ' + esc(item) + '</label>').join('') + '</div></div>' : ''), 'orbit') +
     section('Limitações e história', 'Registre o que está em jogo quando o personagem age.',
       '<div class="form-grid two">' + input('Limitação pessoal', 'limitName', sheet.limitName, 'list="limit-examples" placeholder="Escolha um exemplo ou digite a sua"') + limitList +
       select('Tipo da Limitação', 'limitType', limitationTypes, sheet.limitType, 'Definir com o Editor') + '</div>' +
@@ -111,6 +103,31 @@ function identityView(sheet) {
       textarea('História', 'history', sheet.history, 'rows="4"') +
       textarea('Aparência', 'appearance', sheet.appearance, 'rows="2"') +
       (referenceLinks ? '<div class="reference-list"><h3>Referências DC</h3>' + referenceLinks + '</div>' : ''), 'flag');
+}
+
+function tierView(sheet) {
+  const tier = tiers[sheet.tier];
+  return section('Escala da campanha', '', select('Tier', 'tier', tierOrder.map((id) => ({
+    id, name: id + ' · ' + tiers[id].name,
+  })), sheet.tier) + '<p>' + tier.pax + ' PAX iniciais · Defesa ' + tier.defense + ' · Dano ' + tier.die + '</p>' +
+    check('Usar opções da prévia de Vanguard Bay', 'expansion', sheet.expansion), 'layers') +
+    section('Homebrew', 'Habilite para cadastrar opções próprias e registrar ajustes aprovados pelo Editor.',
+      check('Habilitar Homebrew nesta ficha', 'homebrew', sheet.homebrew) +
+      (sheet.homebrew ? textarea('Regras combinadas com o Editor', 'homebrewNote', sheet.homebrewNote, 'rows="4"') : ''), 'settings');
+}
+
+function characterOriginView(sheet) {
+  return section('Origem', '', select('Origem', 'origin', origins, sheet.origin, 'Selecione') + originBox(sheet), 'orbit');
+}
+
+function archetypeView(sheet) {
+  const archetype = archetypeById[sheet.archetype];
+  const options = archetypes.filter((item) => item.source !== 'Vanguard Bay' || sheet.expansion || item.id === sheet.archetype);
+  return section('Arquétipo', '', select('Arquétipo', 'archetype', options, sheet.archetype, 'Selecione') +
+    (archetype ? '<div class="field-brief"><b>Escolha ' + archetypeSlots(sheet) + ' Habilidades</b><span>' +
+      esc(archetype.source) + ' · p. ' + archetype.page + '</span><p><b>Limitação do Arquétipo</b> ' + esc(archetype.limit) +
+      '</p><div class="skill-grid">' + archetype.skills.map((item) => '<label class="checkbox"><input type="checkbox" data-skill="' +
+      esc(item) + '" ' + (sheet.skills.includes(item) ? 'checked' : '') + '> ' + esc(item) + '</label>').join('') + '</div></div>' : ''), 'shield');
 }
 
 const statLabels = {
@@ -125,7 +142,7 @@ function statStrip(stats) {
 function statsView(sheet, stats) {
   const tier = tiers[sheet.tier];
   const costLabels = { attributes: 'Atributos', powers: 'Poderes', knowledge: 'Conhecimentos', traits: 'Traços', equipment: 'Equipamentos', determination: 'Determinação' };
-  return section('Atributos', 'Os valores comprados crescem de três em três. Bônus permanentes entram na coluna Total.',
+  return section('Atributos', 'O valor acima de cada campo já inclui os bônus dos Poderes.',
     '<div class="attribute-grid">' + attributes.map((attr) => '<article class="attribute"><div class="attribute-title"><h3>' + attr +
       '</h3><strong data-attr="' + attr + '">' + sign(stats.attrs[attr]) + '</strong></div>' +
       numeric('Comprado', 'attrs.' + attr, sheet.attrs[attr], 0, sheet.tier === 'S' ? 300 : tier.attribute, 3) + '</article>').join('') + '</div>' +
@@ -137,12 +154,12 @@ function statsView(sheet, stats) {
       '<div class="form-grid two">' + numeric('PAX adicionais', 'earned', sheet.earned) +
       numeric('Pontos de Determinação comprados', 'determinationPax', sheet.determinationPax) + '</div>', 'gem') +
     section('Valores derivados', 'O ataque base soma o bônus do Tier, a Precisão e os ajustes permanentes. Registre modificadores de uma técnica na seção de ataques.',
-      statStrip(stats) + '<div class="form-grid three">' + numeric('Ajuste de Determinação', 'bonus.determ', sheet.bonus.determ, -100, 100) +
+      statStrip(stats) + (sheet.homebrew || Object.values(sheet.bonus).some(Boolean) ? '<div class="form-grid three">' + numeric('Ajuste de Determinação', 'bonus.determ', sheet.bonus.determ, -100, 100) +
       numeric('Ajuste de Defesa', 'bonus.defense', sheet.bonus.defense, -100, 100) +
       numeric('Ajuste de RD', 'bonus.rd', sheet.bonus.rd, -100, 100) +
       numeric('Ajuste de Iniciativa', 'bonus.initiative', sheet.bonus.initiative, -100, 100) +
-      numeric('Ajuste de Ataque', 'bonus.attack', sheet.bonus.attack, -100, 100) +
-      numeric('Caixas adicionais de Cansado', 'extraConditions', sheet.extraConditions, 0, 20) + '</div>', 'target');
+      numeric('Ajuste de Ataque', 'bonus.attack', sheet.bonus.attack, -100, 100) + '</div>' : '') +
+      numeric('Caixas adicionais de Cansado', 'extraConditions', sheet.extraConditions, 0, 20), 'target');
 }
 
 function availableChoice(item, slot, sheet) {
@@ -188,7 +205,7 @@ function powerFields(item, sheet, stats, prefix, spec) {
   const gradeControl = spec ? select('Grau', prefix + '.grade', allowedGrades, String(item.grade)) :
     numeric('Grau', prefix + '.grade', item.grade, 1, Number.isFinite(max) ? Math.max(max, 1) : 100);
   let content = '<div class="form-grid three">' + gradeControl +
-    numeric('Custo total manual em PAX', prefix + '.pax', item.pax ?? '', 0, 10000, 1) +
+    (sheet.homebrew || !spec || key === 'pedra-filosofal' || item.pax != null ? numeric('Custo total em PAX', prefix + '.pax', item.pax ?? '', 0, 10000, 1) : '') +
     (spec && spec.group !== 'Artefato' ? check('Limitação de Poder · p. 197', prefix + '.limited', item.limited) : '') + '</div>';
   if (unique) {
     content += input('Nome do Equipamento Único', prefix + '.name', item.name) + '<div class="form-grid two">' +
@@ -248,7 +265,7 @@ function rowEditor(type, item, sheet, stats) {
       const isGift = type === 'knowledge' ? stats.gifts.knowledge.has(item.key) : type === 'traits' && stats.gifts.traits.has(item.key);
       const price = type === 'equipment' ? equipmentCost(item) : spec?.pax ?? 4;
       currency = (isGift ? 0 : item.pax ?? price) + ' PAX';
-      fields += numeric('Custo manual em PAX', prefix + '.pax', item.pax ?? '', 0, 10000);
+      if (sheet.homebrew || !spec || item.pax != null) fields += numeric('Custo em PAX', prefix + '.pax', item.pax ?? '', 0, 10000);
       if (type === 'equipment') fields += gearFields(item, prefix, spec);
     }
     fields += textarea(type === 'powers' ? 'Ativações, condições e detalhes' : 'Detalhes', prefix + '.note', item.note, 'rows="2"');
@@ -259,11 +276,11 @@ function rowEditor(type, item, sheet, stats) {
     '</div></div>' + fields + '</article>';
 }
 
-function resourcesView(sheet, stats) {
+function resourcesView(sheet, stats, powersOnly = false) {
   const freeOptions = stats.powerRows.filter(({ key }) => !['treinamento-adicional', 'equipamento-unico'].includes(key) && inOriginKit(sheet, powerById[key])).map(({ key }) => powerById[key]);
   const uniqueOptions = [...new Map(freeOptions.map((item) => [item.id, item])).values()];
   const free = select('Grau gratuito do Kit de Poderes', 'freePower', uniqueOptions, sheet.freePower, uniqueOptions.length ? 'Selecione' : 'Adicione um Poder do kit');
-  return Object.entries(collections).map(([type, config]) => {
+  return Object.entries(collections).filter(([type]) => (type === 'powers') === powersOnly).map(([type, config]) => {
     const rows = type === 'powers' ? stats.powerRows : sheet[type];
     const talents = type === 'knowledge' ? stats.gifts.knowledge : type === 'traits' ? stats.gifts.traits : new Set();
     const gifted = [...talents].filter((id) => !rows.some((item) => item.key === id)).map((id) => config.index[id].name);
@@ -330,19 +347,16 @@ function playView(sheet, stats) {
       textarea('Anotações', 'notes', sheet.notes, 'rows="6"'), 'book');
 }
 
-function reviewView(sheet, stats) {
-  const items = [
-    ...stats.errors.map((value) => ['error', 'alert', value]),
-    ...stats.warnings.map((value) => ['warning', 'info', value]),
-  ];
-  if (!items.length) items.push(['success', 'check', 'Nenhuma pendência nas verificações automáticas.']);
-  return section('Revisão da ficha', 'Confira os custos, limites do Tier e escolhas obrigatórias antes de levar à mesa.',
-    '<ul class="review-list">' + items.map(([kind, glyph, value]) => '<li class="' + kind + '">' + icon(glyph) + esc(value) + '</li>').join('') +
-    '</ul><p class="fine muted">Técnicas, pré-requisitos específicos e exceções podem ser conferidos com o Editor no livro básico.</p>' +
-    '<div class="button-row">' + button('Imprimir ou salvar PDF', 'print', 'print', 'btn primary') +
-    button('Exportar ficha JSON', 'export-one', 'download', 'btn') +
-    external(links.publisher, 'Livro básico · D20 Culture', 'btn') + '</div>', 'check') +
-    '<section class="panel visual-sheet">' + printableSheet(sheet, stats) + '</section>';
+function reviewView(sheet, stats, issues) {
+  const ready = !issues.length;
+  return section(ready ? 'Ficha pronta para a mesa' : 'O que falta na ficha', '',
+    (ready ? '<p>As verificações da ficha passaram. Confira com o Editor os efeitos que dependem da cena.</p>' :
+      '<ul class="review-list">' + issues.map((value) => '<li class="warning">' + icon('alert') + esc(value) + '</li>').join('') + '</ul>') +
+    '<div class="button-row">' + (ready ? button('Em jogo', 'sheet-tab', 'target', 'btn primary', 'data-id="play"') +
+      button('Imprimir ou salvar PDF', 'print', 'print', 'btn') : '') +
+    button(ready ? 'Exportar ficha JSON' : 'Exportar rascunho JSON', 'export-one', 'download', 'btn') +
+    '<a href="/manual#criar" class="btn">Guia de criação</a></div>', 'check') +
+    '<section class="panel visual-sheet" aria-label="Visualização da ficha">' + printableSheet(sheet, stats) + '</section>';
 }
 
 export function summary(stats) {
@@ -354,21 +368,32 @@ export function summary(stats) {
 
 export function sheetView(sheet, tab) {
   const stats = calculate(sheet);
-  let content;
-  if (tab === 'stats') content = statsView(sheet, stats);
-  else if (tab === 'resources') content = resourcesView(sheet, stats);
-  else if (tab === 'play') content = playView(sheet, stats);
-  else if (tab === 'review') content = reviewView(sheet, stats);
-  else content = identityView(sheet);
+  const issues = sheetIssues(sheet, stats);
+  if (tab === 'play' && issues.length) tab = 'review';
+  const step = Math.max(0, tabs.findIndex(([id]) => id === tab));
+  const [id, title, , hint] = tabs[step];
+  const content = {
+    tier: () => tierView(sheet), origin: () => characterOriginView(sheet), archetype: () => archetypeView(sheet),
+    stats: () => statsView(sheet, stats), powers: () => resourcesView(sheet, stats, true),
+    resources: () => resourcesView(sheet, stats), identity: () => identityView(sheet),
+    review: () => reviewView(sheet, stats, issues), play: () => playView(sheet, stats),
+  }[id]();
+  const go = (target, label, style) => button(label, 'sheet-tab', null, style, 'data-id="' + target + '"');
+  const stepNav = '<div class="sheet-step-picker">' + '<label class="field"><span>Etapa da ficha</span><select id="sheet-step">' +
+    tabs.filter(([key]) => key !== 'play' || !issues.length).map(([key, name], index) =>
+      '<option value="' + key + '"' + (key === id ? ' selected' : '') + '>' + (index < 7 ? (index + 1) + '. ' : '') + name + '</option>').join('') +
+    '</select></label>' + (hint ? '<p>' + esc(hint) + '</p>' : '') + '</div>';
+  const stepButtons = '<nav class="sheet-step-buttons" aria-label="Etapas da ficha">' +
+    (step > 0 ? go(tabs[step - 1][0], 'Voltar para ' + tabs[step - 1][1], 'btn') : '') +
+    (step < 7 ? go(tabs[step + 1][0], step === 6 ? 'Revisar ficha' : 'Continuar para ' + tabs[step + 1][1], 'btn primary') : '') +
+    '</nav>';
   return '<nav class="breadcrumb" aria-label="Localização"><a href="/">Torre de Vigilância</a><span aria-hidden="true">/</span><a href="/fichas">Fichas de Herói</a></nav>' +
     '<section class="editor-banner"><img src="' + art.fichas.image + '" alt=""><div class="editor-title">' +
     '<p class="eyebrow gold">FICHA DE HERÓI</p><h1 id="sheet-title">' + esc(sheet.name || 'Novo herói') + '</h1><p>' +
     ['Tier ' + sheet.tier + ' · ' + tiers[sheet.tier].name, originById[sheet.origin]?.name, archetypeById[sheet.archetype]?.name].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
     '<div class="button-row editor-actions">' + button(sheet.favorite ? 'Favorita' : 'Favoritar', 'favorite', 'star', 'btn compact', 'aria-pressed="' + sheet.favorite + '"') +
-    button('Duplicar', 'duplicate', 'copy', 'btn compact') + button('Imprimir', 'print', 'print', 'btn compact') + '</div></section>' +
-    '<nav class="tab-bar" aria-label="Seções da ficha">' + tabs.map(([id, name, glyph]) =>
-      button(name, 'sheet-tab', glyph, tab === id ? 'tab active' : 'tab', 'data-id="' + id + '" aria-pressed="' + (tab === id) + '"')).join('') + '</nav>' +
-    '<div class="editor-layout"><div class="editor-content">' + content + '</div><aside class="editor-side"><section class="panel sticky-summary">' +
+    button('Duplicar', 'duplicate', 'copy', 'btn compact') + (!issues.length ? button('Imprimir', 'print', 'print', 'btn compact') : '') + '</div></section>' +
+    stepNav + '<div class="editor-layout"><div class="editor-content">' + content + stepButtons + '</div><aside class="editor-side"><section class="panel sticky-summary">' +
     '<div class="row-heading"><h2>Resumo</h2></div><div class="summary-row">' + summary(stats) + '</div>' +
     '<span id="save-label" class="save-label">' + icon('check') + ' Salva neste navegador</span>' +
     '<div class="summary-actions">' + button('Revisar ficha', 'sheet-tab', 'check', 'btn primary', 'data-id="review"') +
@@ -390,10 +415,11 @@ export function printableSheet(sheet, stats = calculate(sheet)) {
     row('Algo Mais', powerById[sheet.cloneExtra]?.name), row('Fonte de Poder', sheet.mythicSource),
     row('Ascensão Divina', powerById[sheet.exclusivePower]?.name)].filter(Boolean).join('');
   return '<article class="print-sheet"><header class="printed-head"><div><p>JUSTICE LEAGUE UNLIMITED RPG · FICHA DE HERÓI</p><h2>' +
-    esc(sheet.name || 'Herói sem nome') + '</h2><p>' + esc([sheet.civil, 'Tier ' + sheet.tier + ' · ' + tiers[sheet.tier].name].filter(Boolean).join(' / ')) +
+    esc(sheet.name || 'Herói sem nome') + '</h2><p>' + esc([sheet.civil, 'Tier ' + sheet.tier + ' · ' + tiers[sheet.tier].name, sheet.homebrew ? 'Homebrew' : '', sheetIssues(sheet, stats).length ? 'Rascunho' : ''].filter(Boolean).join(' / ')) +
     '</p></div>' + (sheet.portrait ? '<img src="' + esc(sheet.portrait) + '" alt="">' : '') + '</header>' +
     '<div class="print-facts">' + row('Origem', origin?.name) + row('Arquétipo', archetype?.name) + row('Identidade', sheet.identity) +
     row('Base', sheet.place) + row('Afiliação', sheet.team) + row('PAX gastos', countText(stats.spent) + ' / ' + stats.budget) + '</div>' +
+    (sheet.homebrew ? block('Regras da mesa', detail('Homebrew', sheet.homebrewNote)) : '') +
     block('Escolhas de Origem', originChoices ? '<div class="print-facts">' + originChoices + '</div>' : '') +
     block('Atributos', '<div class="print-attributes">' + attributes.map((attr) => row(attr, sign(stats.attrs[attr]))).join('') + '</div>') +
     block('Valores de jogo', '<div class="print-attributes">' + Object.entries(statLabels).map(([key, label]) => row(label, String(shownStat(key, stats[key])))).join('') + '</div>') +

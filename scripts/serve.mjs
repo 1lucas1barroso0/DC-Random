@@ -1,9 +1,10 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { publicRoutes } from '../app/site.mjs';
 
 const root = new URL('../', import.meta.url);
-const routes = new Set(['/', '/random', '/roletas', '/fichas', '/fontes']);
+const routes = new Set(publicRoutes);
 const types = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8',

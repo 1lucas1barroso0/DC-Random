@@ -3,8 +3,8 @@ import { canonicalUrl, legacyOrigin, publicRoutes, siteName } from './site.mjs';
 import { categoryById, dcById } from './dc-data.mjs';
 import { available, compatibleDraft, conceptToSheet, normalizeDraft, settle, stages } from './concept.mjs';
 import { conditions, equipmentById, powerById, slug } from './entropy-data.mjs';
-import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, integer, newSheet, normalizeSheet, quotePower, sign, uid } from './entropy.mjs';
-import { pick, randomIndex } from './randomness.mjs';
+import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, integer, newSheet, normalizeSheet, quotePower, sheetIssues, sign, uid } from './entropy.mjs';
+import { pick, randomIndex, weight, weightedChoice } from './randomness.mjs';
 import { limitationExamples, referenceForPower, statuses } from './rule-options.mjs';
 import {
   actionsForTurn, applyInterlude, conditionAt, damageDieSize, finishScene, markConditions, newTurn,
@@ -14,6 +14,7 @@ import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs 
 import { createBackup, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
 import { button, esc, icon } from './ui.mjs';
 import { footer, header, homeView, randomPool, randomView, roletasView, sourcesView } from './views.mjs';
+import { manualView } from './manual.mjs';
 import { drawWheel, rotationFor } from './wheel.mjs';
 
 const main = document.querySelector('#conteudo');
@@ -27,6 +28,7 @@ const titles = {
   '/random': siteName + ' · DC Random',
   '/roletas': siteName + ' · DC Roletas',
   '/fichas': siteName + ' · Fichas de Herói',
+  '/manual': siteName + ' · Manual do JLU RPG',
   '/fontes': siteName + ' · Fontes e créditos',
 };
 const workspace = loadWorkspace();
@@ -34,7 +36,7 @@ workspace.history = workspace.history.filter((id) => typeof id === 'string' && O
 workspace.bookmarks = workspace.bookmarks.filter((id) => Object.hasOwn(dcById, id));
 workspace.draft = normalizeDraft(workspace.draft);
 const random = { category: 'all', result: '', archive: 'recent' };
-const state = { tab: 'identity', busy: false, animation: null, modal: null, saved: true, dialogFocus: null };
+const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null };
 
 function route() {
   const path = location.pathname.replace(/\/$/, '') || '/';
@@ -68,7 +70,8 @@ function render() {
       const disclosure = main.querySelector('.status-options');
       if (disclosure) disclosure.open = true;
     }
-  } else if (path === '/fontes') main.innerHTML = sourcesView();
+  } else if (path === '/manual') main.innerHTML = manualView();
+  else if (path === '/fontes') main.innerHTML = sourcesView();
   else main.innerHTML = homeView(workspace);
   if (location.origin === legacyOrigin && hasWorkspaceData(workspace)) {
     main.insertAdjacentHTML('afterbegin', '<section class="address-notice panel"><div><strong>Novo endereço da Torre de Vigilância</strong>' +
@@ -128,12 +131,13 @@ function navigate(href, replace = false) {
   render();
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 
 function addSheet(sheet, replace = false) {
   workspace.characters.unshift(sheet);
   workspace.activeId = sheet.id;
-  state.tab = 'identity';
+  state.tab = 'tier';
   const saved = persist();
   navigate('/fichas?heroi=' + encodeURIComponent(sheet.id), replace);
   if (!saved) toast('O navegador não conseguiu salvar. Exporte o JSON para conservar a ficha.');
@@ -142,7 +146,7 @@ function addSheet(sheet, replace = false) {
 function openSheet(id) {
   if (!workspace.characters.some((sheet) => sheet.id === id)) return;
   workspace.activeId = id;
-  state.tab = 'identity';
+  state.tab = 'tier';
   persist();
   navigate('/fichas?heroi=' + encodeURIComponent(id));
 }
@@ -261,14 +265,15 @@ function spin(all) {
   if (state.busy) return;
   const draft = workspace.draft;
   const stage = draft.active;
-  const choices = available(draft, stage, !all);
+  let choices = available(draft, stage);
   if (!all && (draft.locks.includes(stage) || !choices.length)) return;
-  const chosen = !all ? pick(choices).key : undefined;
+  const chosen = !all ? weightedChoice(choices).key : undefined;
   const next = settle(draft, all ? undefined : stage, chosen);
   if (!next) {
     toast('Essas escolhas fixadas não têm uma combinação disponível.');
     return;
   }
+  if (all) choices = available(next, stage);
   const canvas = document.querySelector('#wheel');
   const index = choices.findIndex((item) => item.key === next.picks[stage]);
   if (!canvas || index < 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -303,12 +308,13 @@ function queryMatches(text, query) {
 function wheelOptionRows(draft, query) {
   const choices = available(draft, draft.active);
   const fixed = draft.locks.includes(draft.active);
-  const chance = choices.length ? (100 / choices.length).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : '';
+  const total = choices.reduce((sum, option) => sum + weight(option), 0);
+  const chance = (option) => (100 * weight(option) / total).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
   const listed = choices.filter((item) => queryMatches(item.name + ' ' + (item.group ?? '') + ' ' + (item.theme ?? ''), query));
   return listed.map((item) => '<button class="catalog-row" type="button" data-action="pick-option" data-id="' + esc(item.key) + '"' +
     (fixed ? ' disabled' : '') + '><span><strong>' + esc(item.name) + '</strong>' +
-    (item.group ? '<small>' + esc(item.group) + (item.page ? ' · p. ' + item.page : '') + '</small>' : '') +
-    '</span><span>' + chance + '</span></button>').join('') || '<p class="fine muted empty-line">Nenhuma opção encontrada.</p>';
+    (item.group ? '<small>' + esc([item.group, item.detail, item.page ? 'p. ' + item.page : ''].filter(Boolean).join(' · ')) + '</small>' : '') +
+    '</span><span>' + chance(item) + '</span></button>').join('') || '<p class="fine muted empty-line">Nenhuma opção encontrada.</p>';
 }
 
 function wheelOptions() {
@@ -317,7 +323,7 @@ function wheelOptions() {
   const choices = available(draft, stage.id);
   const fixed = draft.locks.includes(stage.id);
   openDialog('Opções · ' + stage.name, choices.length ? '<p class="fine muted">' +
-    (fixed ? 'Desafixe esta roleta para mudar a escolha.' : 'Escolha pelo nome ou gire para sortear entre as opções compatíveis.') + '</p>' +
+    (fixed ? 'Desafixe esta roleta para mudar a escolha.' : 'As porcentagens valem para a roleta atual. O kit da Origem e os vínculos com as escolhas anteriores podem aumentar as chances.') + '</p>' +
     '<label class="field">Buscar opção<input id="wheel-query" type="search" autofocus placeholder="Nome ou grupo"></label>' +
     '<div id="wheel-results" class="catalog-list">' + wheelOptionRows(draft, '') + '</div>' :
     '<p>Mude uma escolha anterior ou desafixe uma opção para abrir novas combinações.</p>');
@@ -354,7 +360,8 @@ function openCatalog(type) {
   openDialog('Adicionar ' + group.singular, (group.options.length ?
     '<label class="catalog-search field">Buscar no catálogo<input id="catalog-query" type="search" autofocus placeholder="Digite um nome ou categoria"></label>' +
     '<div id="catalog-results" class="catalog-list">' + libraryRows(type, '', sheet) + '</div>' : '') +
-    '<div class="button-row catalog-footer">' + button('Adicionar personalizado', 'add-row', 'plus', 'btn primary', 'data-list="' + type + '"') + '</div>',
+    (sheet.homebrew || type === 'attacks' ? '<div class="button-row catalog-footer">' +
+      button(type === 'attacks' ? 'Cadastrar ataque' : 'Adicionar personalizado', 'add-row', 'plus', 'btn primary', 'data-list="' + type + '"') + '</div>' : ''),
   { type: 'catalog', list: type });
 }
 
@@ -362,6 +369,7 @@ function addRow(type, key) {
   const sheet = currentSheet();
   const group = collections[type];
   if (!sheet || !group || (key && !Object.hasOwn(group.index, key))) return;
+  if (!key && type !== 'attacks' && !sheet.homebrew) return;
   if (type === 'powers' && blockedByOrigin(sheet, powerById[key])) return;
   if (dialog.open) dialog.close();
   const id = uid();
@@ -488,6 +496,16 @@ function openInterlude() {
     '<div>' + button('Tratar suas feridas', 'apply-interlude', 'shield', 'btn', 'data-id="cura"') + '<p>Interlúdio completo dedicado à cura. Limpa toda a trilha.</p></div></div>');
 }
 
+function showSheetStep(id) {
+  const sheet = currentSheet();
+  if (!sheet || !tabs.some(([key]) => key === id)) return;
+  state.tab = id === 'play' && sheetIssues(sheet).length ? 'review' : id;
+  render();
+  const picker = document.querySelector('#sheet-step');
+  picker?.scrollIntoView({ block: 'nearest' });
+  picker?.focus({ preventScroll: true });
+}
+
 const actions = {
   'transfer-data': () => beginTransfer(workspace, toast),
   draw: makeDraw,
@@ -558,12 +576,7 @@ const actions = {
   },
   'open-sheet': ({ id }) => openSheet(id),
   'new-sheet': () => addSheet(newSheet()),
-  'sheet-tab': ({ id }) => {
-    if (!tabs.some(([key]) => key === id)) return;
-    state.tab = id;
-    render();
-    main.querySelector('[data-action="sheet-tab"][data-id="' + id + '"]')?.focus({ preventScroll: true });
-  },
+  'sheet-tab': ({ id }) => showSheetStep(id),
   'close-dialog': () => dialog.close(),
   'open-catalog': ({ list }) => openCatalog(list),
   'power-reference': ({ id }) => powerReference(id),
@@ -606,7 +619,7 @@ const actions = {
   },
   print: () => {
     const sheet = currentSheet();
-    if (!sheet) return;
+    if (!sheet || sheetIssues(sheet).length) { showSheetStep('review'); return; }
     printArea.innerHTML = printableSheet(sheet);
     window.print();
   },
@@ -697,6 +710,22 @@ function updateField(control, fullRender) {
 
 document.addEventListener('input', (event) => {
   const control = event.target;
+  if (control.id === 'manual-query') {
+    let count = 0;
+    const query = control.value.trim();
+    for (const group of main.querySelectorAll('.manual-group')) {
+      let matches = 0;
+      for (const entry of group.querySelectorAll('.manual-entry')) {
+        entry.hidden = !queryMatches(entry.textContent, query);
+        if (!entry.hidden) matches++;
+      }
+      group.hidden = matches === 0;
+      group.open = query !== '' && matches > 0;
+      count += matches;
+    }
+    document.querySelector('#manual-empty').hidden = count > 0;
+    return;
+  }
   if (control.id === 'wheel-query') {
     dialog.querySelector('#wheel-results').innerHTML = wheelOptionRows(workspace.draft, control.value);
     return;
@@ -714,7 +743,8 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const control = event.target;
-  if (control.id === 'recovery-cost') {
+  if (control.id === 'sheet-step') showSheetStep(control.value);
+  else if (control.id === 'recovery-cost') {
     dialog.querySelector('#recovery-total').value = '';
     refreshRecovery();
   }
@@ -755,8 +785,8 @@ main.addEventListener('error', (event) => {
   const image = event.target;
   const visual = image.closest?.('.random-visual');
   if (!visual || image.tagName !== 'IMG') return;
-  image.remove();
-  visual.classList.add('result-art');
+  visual.closest('.random-result')?.classList.add('no-art');
+  visual.remove();
 }, true);
 document.fonts?.ready.then(() => { if (route() === '/roletas' && !state.busy) redrawWheel(); });
 
@@ -776,5 +806,8 @@ if (location.origin === legacyOrigin && !hasWorkspaceData(workspace)) {
     return true;
   });
   if (route() === '/fichas' && new URLSearchParams(location.search).has('novo')) addSheet(newSheet(), true);
-  else render();
+  else {
+    render();
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
 }

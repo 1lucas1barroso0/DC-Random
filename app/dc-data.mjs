@@ -1,4 +1,5 @@
 import { artifactReference, slug } from './entropy-data.mjs';
+import { dcArtwork } from './dc-artwork.mjs';
 import { directory } from './dc-directory.mjs';
 
 const dc = 'https://www.dc.com';
@@ -236,8 +237,85 @@ const collected = [
 const byUrl = new Map();
 for (const item of [...directory, ...curated, ...periodical, ...collected]) {
   const previous = byUrl.get(item.id);
-  byUrl.set(item.id, { ...previous, ...item, image: item.image ?? previous?.image });
+  byUrl.set(item.id, { ...previous, ...item, image: item.image ?? previous?.image ?? dcArtwork[item.id] });
 }
 export const dcEntries = [...byUrl.values()];
 export const dcById = Object.fromEntries(dcEntries.map((item) => [item.id, item]));
 export const randomWiki = (category) => links.fandom + (category === 'all' ? 'Special:Random' : 'Special:RandomInCategory/' + categoryById[category].wiki);
+
+const contextArt = {
+  'places:torre-de-vigilancia': ['hero', 'A Liga na fase da nova Torre de Vigilância'],
+  'stories:we-are-yesterday': ['issues:justice-league-unlimited-world-s-finest-we-are-yesterday', 'Capa do arco'],
+  'stories:anistia-para-viloes': ['issues:justice-league-unlimited-vol-4-villain-amnesty', 'Capa do encadernado'],
+  'stories:dc-k-o': ['issues:justice-league-unlimited-dc-k-o', 'O arco da Liga durante DC K.O.'],
+  'characters:neron': ['issues:justice-league-unlimited-dc-k-o', 'Arco em que a Liga enfrenta Neron'],
+  'species:parademonios': ['issues:justice-league-unlimited-dc-k-o', 'Arco em que os Parademônios atacam a Torre'],
+  'teams:legiao-do-mal': ['issues:justice-league-unlimited-world-s-finest-we-are-yesterday', 'Arco com a Legião do Mal'],
+  'stories:into-the-inferno': ['issues:justice-league-unlimited-vol-1-into-the-inferno', 'Capa do arco'],
+  'items:anel-do-lanterna-verde': ['characters:green-lantern', 'Um portador do anel'],
+  'items:anel-do-coracao-estelar': ['characters:alan-scott', 'Portador do anel'],
+  'items:laco-da-verdade': ['characters:wonder-woman', 'Portadora do Laço'],
+  'items:braceletes-da-submissao': ['characters:wonder-woman', 'Portadora dos braceletes'],
+  'items:tridente-de-poseidon': ['characters:aquaman', 'Um portador do Tridente'],
+  'items:elmo-do-destino': ['characters:doctor-fate', 'Portador do elmo'],
+  'items:totem-tantu': ['characters:vixen', 'Portadora do Totem'],
+  'items:o-escaravelho': ['characters:blue-beetle', 'Herói ligado ao Escaravelho'],
+  'weapons:batarangue': ['characters:batman', 'Herói que usa o Batarangue'],
+  'weapons:flechas-especiais': ['characters:green-arrow', 'Herói que usa as flechas'],
+  'creators:mark-waid': ['hero', 'Justice League Unlimited #1, com roteiro de Mark Waid'],
+  'creators:dan-mora': ['hero', 'Arte de Dan Mora em Justice League Unlimited #1'],
+  'creators:tamra-bonvillain': ['hero', 'Cores de Tamra Bonvillain em Justice League Unlimited #1'],
+  'creators:nicole-maines': ['latest', 'Justice League Unlimited #25, com roteiro de Nicole Maines'],
+  'creators:fico-ossio': ['latest', 'Justice League Unlimited #25, com arte de Fico Ossio'],
+  'creators:matt-herms': ['latest', 'Justice League Unlimited #25, com cores de Matt Herms'],
+  'creators:daniel-sampere': ['fichas', 'Capa variante de Daniel Sampere para a edição #1'],
+};
+
+const characterContext = {
+  'places:smallville': ['superman', 'Clark Kent, criado em Smallville'],
+  'places:themyscira': ['wonder-woman', 'Diana, de Themyscira'],
+  'places:atlantida': ['aquaman', 'Aquaman, da Atlântida'],
+  'places:oa': ['green-lantern', 'Um Lanterna da Tropa sediada em Oa'],
+  'places:apokolips': ['darkseid', 'Darkseid, soberano de Apokolips'],
+  'places:gorila-city': ['gorilla-grodd', 'Gorila Grodd, de Gorilla City'],
+  'places:fortaleza-da-solidao': ['superman', 'Superman, dono da Fortaleza'],
+  'places:rocha-da-eternidade': ['shazam', 'Shazam, ligado à Rocha da Eternidade'],
+  'places:krypton': ['superman', 'Superman, nascido em Krypton'],
+  'places:zona-fantasma': ['general-zod', 'Zod, prisioneiro da Zona Fantasma'],
+  'places:batcaverna': ['batman', 'Batman, que usa a Batcaverna como base'],
+  'organizations:a-r-g-u-s': ['amanda-waller', 'Amanda Waller'],
+  'organizations:liga-dos-assassinos': ['ras-al-ghul', 'Ra’s al Ghul'],
+  'organizations:planeta-diario': ['lois-lane', 'Lois Lane, repórter do Planeta Diário'],
+  'organizations:lexcorp': ['lex-luthor', 'Lex Luthor, fundador da LexCorp'],
+  'species:amazonas': ['wonder-woman', 'Diana, uma amazona'],
+  'species:atlantes': ['aquaman', 'Aquaman, de ascendência atlante'],
+  'species:kryptonianos': ['superman', 'Superman, um kryptoniano'],
+  'species:marcianos': ['martian-manhunter', 'Caçador de Marte, um marciano'],
+  'species:tamaraneanos': ['starfire', 'Estelar, uma tamaraneana'],
+  'species:thanagarianos': ['hawkman', 'Gavião Negro, ligado a Thanagar'],
+  'species:homo-magi': ['zatanna', 'Zatanna, uma Homo Magi'],
+  'animals:gorila-grodd': ['gorilla-grodd', 'Gorila Grodd'],
+  'items:kryptonita-verde': ['superman', 'Superman, vulnerável à kryptonita'],
+  'items:metal-enesimo': ['hawkman', 'Gavião Negro, que usa Metal Enésimo'],
+  'items:cajado-cosmico': ['stargirl', 'Stargirl, portadora do Cajado'],
+  'items:orbe-de-ra': ['metamorpho', 'Metamorfo, ligado ao Orbe de Rá'],
+  'vehicles:batmovel': ['batman', 'Batman, piloto do Batmóvel'],
+  'vehicles:batwing': ['batman', 'Batman, piloto da aeronave'],
+  'vehicles:jato-invisivel': ['wonder-woman', 'Mulher-Maravilha, piloto do Jato Invisível'],
+  'vehicles:esteira-cosmica': ['the-flash', 'Flash, que usa a Esteira Cósmica'],
+  'vehicles:esfera-do-tempo': ['booster-gold', 'Gladiador Dourado, que viaja no tempo'],
+  'vehicles:skull-ship-de-brainiac': ['brainiac', 'Brainiac, comandante da nave'],
+};
+for (const [key, [id, label]] of Object.entries(characterContext)) contextArt[key] = ['characters:' + id, label];
+
+export function illustrationFor(item) {
+  if (item.image) return { src: item.image, href: item.url, label: 'Arte da DC' };
+  const context = contextArt[item.id] ?? (item.url === links.atlas ? ['random', 'Mapa das cidades da DC'] : undefined);
+  if (!context) return null;
+  const [key, label] = context;
+  const image = art[key];
+  const record = dcById[key];
+  if (image) return { src: image.image, href: image.href, label };
+  if (record?.image) return { src: record.image, href: record.url, label };
+  return null;
+}

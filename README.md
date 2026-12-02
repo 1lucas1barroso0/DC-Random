@@ -1,6 +1,6 @@
 # Torre de Vigilância
 
-Site em português brasileiro para explorar a DC Comics e criar personagens de Justice League Unlimited RPG. Projeto de fãs, com a fase de Mark Waid e Dan Mora como ponto de partida. Reúne DC Random, DC Roletas e Fichas de Herói no [endereço principal](https://torre-de-vigilancia.vercel.app/). No domínio anterior, use Transferir dados para copiar o conteúdo local para o domínio novo.
+Site em português brasileiro para explorar a DC Comics e criar personagens de Justice League Unlimited RPG. Projeto de fãs, com a fase de Mark Waid e Dan Mora como ponto de partida. Reúne DC Random, DC Roletas, Fichas de Herói e o Manual do JLU RPG no [endereço principal](https://torre-de-vigilancia.vercel.app/). No domínio anterior, use Transferir dados para copiar o conteúdo local para o domínio novo.
 
 ## Executar
 
@@ -23,7 +23,7 @@ Na Vercel, importe o repositório torre-de-vigilancia como **Other**, com a raiz
 - `app/entropy-data.mjs` referencia o livro básico brasileiro de 336 páginas, em especial as páginas 48 a 199. `app/entropy.mjs` calcula PAX, atributos e valores derivados. Atualize os dois em conjunto quando a editora revisar a edição e mantenha a validação consistente com a ficha e as roletas.
 - A prévia de **Vanguard Bay** acrescenta Experimento, Cria de Coral Gate, Bandoleiro, Repórter da VBN e o registro da Reputação coletiva. Meta-Animal segue a versão incorporada ao livro básico. Linhas de Defesa, Quickplay de agosto e A Czarnian and a Half foram consultados como material de apoio. Terra-24 foi consultada como continuidade de mesa à parte.
 - O índice de habilidades em `app/power-index.mjs` leva à página pertinente do livro básico. As escolhas de Treinamento Marcial, Sentidos Especiais, Aliado Robótico e Exoesqueleto são preenchidas na ficha. Efeitos situacionais e exceções negociadas podem ser registrados nos detalhes e ajustes. O painel de mesa segue as regras de Recuperar-se, Condições, Status e recuperação de Interlúdio. A ficha para impressão usa papel A4.
-- O catálogo e os créditos da arte oficial da DC aparecem em [Fontes e créditos](/fontes). O repositório contém recortes otimizados da arte promocional publicada pela DC, com origem identificada. O livro básico e as aventuras são consultados nas fontes da editora.
+- O catálogo associa arte do diretório da DC e das publicações a cada resultado identificado. As imagens de contexto têm legenda própria. Os créditos aparecem em [Fontes e créditos](/fontes). O repositório contém recortes otimizados da arte promocional publicada pela DC, com origem identificada. O livro básico e as aventuras são consultados nas fontes da editora.
 
 ## Fontes centrais
 
@@ -32,3 +32,5 @@ Na Vercel, importe o repositório torre-de-vigilancia como **Other**, com a raiz
 - [DC Comics · prévia de Justice League Unlimited #1](https://www.dc.com/blog/2024/10/31/dc-preview-justice-league-unlimited-1-the-worlds-greatest-super-heroes-reunite-to-confront-the-threats-no-single-hero-can-face)
 - [DC Comics · Justice League Unlimited #25](https://www.dc.com/comics/justice-league-unlimited-2024/justice-league-unlimited-2024-25)
 - [DC Comics · diretório](https://www.dc.com/characters)
+
+A ficha segue os sete passos de criação do livro e mantém acesso ao rascunho em JSON. A revisão sinaliza as pendências antes de liberar o painel de mesa e a impressão. Custos manuais e recursos personalizados devem ser registrados no modo Homebrew. O [manual](/manual) reúne guias de jogo e narração e um catálogo pesquisável com referências de páginas.
