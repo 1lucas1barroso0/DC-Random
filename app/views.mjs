@@ -1,5 +1,5 @@
 import { art, categories, categoryById, dcById, dcEntries, links, randomWiki } from './dc-data.mjs';
-import { available, currentConcept, stages } from './concept.mjs';
+import { available, currentConcept, draftOption, stages } from './concept.mjs';
 import { archetypeById, originById, tierOrder, tiers } from './entropy-data.mjs';
 import { calculate } from './entropy.mjs';
 import { badge, button, esc, external, icon, link, options } from './ui.mjs';
@@ -75,18 +75,19 @@ export function randomPool(category, scope) {
   return [...unique.values()];
 }
 
-function resultCard(item, workspace, category) {
+function resultCard(item, workspace, category, canDraw) {
   if (!item) return '<div class="random-empty"><span class="empty-icon">' + icon('shuffle') + '</span><h2>Pronto para sortear</h2><p>O resultado aparece aqui com a fonte para você explorar.</p></div>';
   const ico = categoryById[item.category];
   const saved = workspace.bookmarks.includes(item.id);
-  return '<article class="random-result" aria-live="polite"><div class="random-visual' + (item.image ? '' : ' result-art') + '">' +
-    (item.image ? '<img src="' + esc(item.image) + '" alt="" decoding="async">' : '<span>' + icon(ico?.icon ?? 'book') + '</span>') + '</div><div class="random-copy">' +
-    '<div class="badges">' + badge(ico?.label ?? 'DC Comics', 'blue') + (item.current ? badge('Fase atual', 'gold') : '') + '</div><h2>' + esc(item.name) + '</h2>' +
+  return '<article class="random-result" tabindex="-1" aria-labelledby="random-heading"><div class="random-visual' + (item.image ? '' : ' result-art') + '">' +
+    (item.image ? '<img src="' + esc(item.image) + '" alt="" decoding="async">' : '') + '<span>' + icon(ico?.icon ?? 'book') + '</span></div><div class="random-copy">' +
+    '<div class="badges">' + badge(ico?.label ?? 'DC Comics', 'blue') + (item.current ? badge('Fase atual', 'gold') : '') + '</div><h2 id="random-heading">' + esc(item.name) + '</h2>' +
     (item.text ? '<p>' + esc(item.text) + '</p>' : '<p>Entrada do diretório de personagens, equipes e locais da DC.</p>') +
     (item.original ? '<p class="muted fine">' + esc(item.original) + '</p>' : '') +
     '<div class="button-row">' + external(item.url, item.source ?? 'Abrir fonte', 'btn primary') +
     button('Usar nas roletas', 'use-reference', 'wheel', 'btn', 'data-id="' + esc(item.id) + '"') +
-    button(saved ? 'Salvo' : 'Salvar', 'bookmark', 'bookmark', 'btn', 'data-id="' + esc(item.id) + '" aria-pressed="' + saved + '"') + '</div>' +
+    button(saved ? 'Salvo' : 'Salvar', 'bookmark', 'bookmark', 'btn', 'data-id="' + esc(item.id) + '" aria-pressed="' + saved + '"') +
+    (canDraw ? button('Sortear novamente', 'draw', 'shuffle', 'btn') : '') + '</div>' +
     (category !== 'all' && category !== item.category ? '<p class="fine muted">Resultado recuperado do histórico.</p>' : '') + '</div></article>';
 }
 
@@ -95,7 +96,7 @@ export function randomView(workspace, state) {
   const scope = workspace.randomScope;
   const pool = randomPool(category, scope);
   const list = state.archive === 'saved' ? workspace.bookmarks : workspace.history;
-  const rows = list.map((id) => dcById[id]).filter(Boolean).slice(0, 12);
+  const rows = list.map((id) => dcById[id]).filter(Boolean);
   const groups = [...new Set(categories.map((item) => item.group))];
   return pageHeading('DC Random', 'Descubra uma referência e leve a ideia para a sua mesa.', 'shuffle') +
     '<div class="random-layout"><section class="panel random-controls"><div class="row-heading"><h2>O que sortear</h2></div>' +
@@ -110,18 +111,15 @@ export function randomView(workspace, state) {
     '<span>' + pool.length + (pool.length === 1 ? ' entrada' : ' entradas') + '</span></div>' +
     (!pool.length ? '<p class="fine muted">Veja todo o catálogo para ampliar este recorte.</p>' : '') +
     '<div class="wiki-link">' + external(randomWiki(category), 'Sortear na DC Database', 'inline-link') + '<p class="fine muted">Sorteio externo na enciclopédia de fãs.</p></div></section>' +
-    '<div class="random-content"><section class="panel random-output">' + resultCard(dcById[state.result], workspace, category) + '</section>' +
+    '<div class="random-content"><section class="panel random-output">' + resultCard(dcById[state.result], workspace, category, pool.length > 0) + '</section>' +
     '<section class="panel random-history"><div class="row-heading"><h2>Arquivo de sorteios</h2></div><div class="segmented" aria-label="Arquivo de sorteios">' +
-    button('Recentes', 'random-archive', 'history', state.archive === 'recent' ? 'seg active' : 'seg', 'data-id="recent"') +
-    button('Salvos', 'random-archive', 'bookmark', state.archive === 'saved' ? 'seg active' : 'seg', 'data-id="saved"') + '</div>' +
-    (rows.length ? '<div class="history-list">' + rows.map((item) => button(item.name, 'random-show', categoryById[item.category]?.icon, 'history-entry', 'data-id="' + esc(item.id) + '"')).join('') :
+    button('Recentes', 'random-archive', 'history', state.archive === 'recent' ? 'seg active' : 'seg', 'data-id="recent" aria-pressed="' + (state.archive === 'recent') + '"') +
+    button('Salvos', 'random-archive', 'bookmark', state.archive === 'saved' ? 'seg active' : 'seg', 'data-id="saved" aria-pressed="' + (state.archive === 'saved') + '"') + '</div>' +
+    (rows.length ? '<div class="history-list" role="region" aria-label="' + (state.archive === 'saved' ? 'Referências salvas' : 'Sorteios recentes') + '">' + rows.map((item) =>
+      button(item.name, 'random-show', categoryById[item.category]?.icon, 'history-entry', 'data-id="' + esc(item.id) + '"')).join('') :
       '<p class="muted empty-line">' + (state.archive === 'saved' ? 'Suas referências salvas aparecem aqui.' : 'O histórico aparece após o primeiro sorteio.') + '</p>') + '</section></div></div>';
 }
 
-const phaseTitle = (id, value) => {
-  const dummy = { tier: 'D', picks: {}, locks: [], expansion: true };
-  return available(dummy, id).find((item) => item.key === value)?.name;
-};
 export function roletasView(draft) {
   const stage = stages.find((item) => item.id === draft.active);
   const choices = available(draft, stage.id);
@@ -129,24 +127,29 @@ export function roletasView(draft) {
   const ref = dcById[draft.ref];
   const selected = choices.find((item) => item.key === draft.picks[stage.id]);
   const locked = draft.locks.includes(stage.id);
+  const started = Object.keys(draft.picks).length > 0;
+  const canSpinAll = draft.locks.length < stages.length && available(draft, stage.id, false).length > 0;
   return pageHeading('DC Roletas', 'Gire uma escolha ou gere um conceito completo para levar à ficha.', 'wheel', 'gold') +
     '<div class="roleta-toolbar panel"><label class="field tier-select">Tier<select data-draft="tier">' +
     options(tierOrder.map((id) => ({ id, name: id + ' · ' + tiers[id].name })), draft.tier) + '</select></label>' +
     '<label class="checkbox"><input type="checkbox" data-draft="expansion"' + (draft.expansion ? ' checked' : '') + '> Incluir prévia de Vanguard Bay</label>' +
-    '<div class="roleta-toolbar-end">' + button('Girar personagem', 'spin-all', 'shuffle', 'btn primary gold-btn') + '</div></div>' +
+    '<div class="roleta-toolbar-end">' + button('Girar personagem', 'spin-all', 'shuffle', 'btn primary gold-btn', canSpinAll ? '' : 'disabled') + '</div></div>' +
     (ref ? '<div class="reference-strip">' + icon('bookmark') + '<p><strong>Inspiração</strong> ' + esc(ref.name) + '</p>' +
       external(ref.url, 'Ver fonte', 'inline-link') + button('Remover', 'clear-reference', 'x', 'btn subtle compact') + '</div>' : '') +
-    '<div class="roleta-layout"><section class="panel wheel-panel"><div class="row-heading"><div><p class="eyebrow gold">ROLETA</p><h2>' + stage.name + '</h2></div>' +
-    button('Ver opções', 'wheel-options', 'settings', 'btn compact') + '</div><p class="muted">' + stage.hint + '</p>' +
+    '<div class="roleta-layout"><section class="panel wheel-panel"><div class="row-heading"><div><h2 id="wheel-heading" tabindex="-1">' + stage.name + '</h2></div>' +
+    button('Ver opções (' + choices.length + ')', 'wheel-options', 'settings', 'btn compact', choices.length ? '' : 'disabled') + '</div><p class="muted">' + stage.hint + '</p>' +
     '<div class="wheel-wrap"><div class="wheel-pointer" aria-hidden="true"></div><canvas width="790" height="790" id="wheel" aria-hidden="true"></canvas>' +
     '<button type="button" class="wheel-center" data-action="spin-one"' + (locked || !choices.length ? ' disabled' : '') + '>' +
-    icon('wheel') + (locked ? 'Fixada' : 'Girar') + '</button></div><div class="wheel-result" aria-live="polite"><span>' +
-    (selected ? 'Resultado' : 'Opções compatíveis') + '</span><strong>' + esc(selected?.name ?? choices.length) + '</strong></div></section>' +
+    icon('wheel') + (locked ? 'Fixada' : 'Girar') + '</button></div><div class="wheel-result"><div aria-live="polite">' +
+    (selected ? '<span>Resultado</span><strong>' + esc(selected.name) + '</strong>' : choices.length ?
+      '<p class="muted">Gire ou escolha uma opção da lista.</p>' : '<p class="muted">Mude uma escolha anterior ou desafixe uma roleta para abrir novas combinações.</p>') +
+    '</div>' + (selected && !idea ? button('Próxima roleta', 'next-stage', 'arrow', 'btn compact') : '') + '</div></section>' +
     '<section class="panel concept-panel"><div class="row-heading"><h2>Seu personagem</h2></div><div class="stage-list">' +
     stages.map((item) => {
       const fixed = draft.locks.includes(item.id);
-      const value = phaseTitle(item.id, draft.picks[item.id]);
-      return '<div class="stage-row ' + (draft.active === item.id ? 'active' : '') + '"><button class="stage-select" type="button" data-action="stage" data-id="' + item.id + '">' +
+      const value = draftOption(item.id, draft.picks[item.id])?.name;
+      return '<div class="stage-row ' + (draft.active === item.id ? 'active' : '') + '"><button class="stage-select" type="button" data-action="stage" data-id="' + item.id +
+        '" aria-pressed="' + (draft.active === item.id) + '">' +
         icon(item.icon) + '<span><span>' + item.name + '</span><strong>' + esc(value ?? 'A sortear') + '</strong></span></button>' +
         '<button type="button" class="icon-btn ' + (fixed ? 'fixed' : '') + '" title="' + (fixed ? 'Desafixar ' : 'Fixar ') + item.name +
         '" aria-label="' + (fixed ? 'Desafixar ' : 'Fixar ') + item.name + '" aria-pressed="' + fixed + '" data-action="lock" data-id="' + item.id + '"' +
@@ -154,7 +157,7 @@ export function roletasView(draft) {
     }).join('') + '</div>' +
     (idea ? '<div class="concept-preview"><p class="eyebrow gold">CONCEITO</p><h3>' + esc(idea.name) + '</h3><p>' + esc(idea.text) + '</p><p class="fine"><b>Limitação</b> ' + esc(idea.drawback.detail) + '</p></div>' : '') +
     '<div class="button-row">' + button('Levar para ficha', 'concept-sheet', 'sheet', 'btn primary', idea ? '' : 'disabled') +
-    (idea ? button('Limpar', 'reset-concept', 'x', 'btn subtle') : '') + '</div></section></div>';
+    (started ? button('Limpar escolhas', 'reset-concept', 'x', 'btn subtle') : '') + '</div></section></div>';
 }
 
 const sourceCard = (name, description, url, label = 'Abrir fonte') => '<article class="source-card panel"><h3>' + esc(name) +

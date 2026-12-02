@@ -1,8 +1,15 @@
+import { beginTransfer, hasWorkspaceData, mergeWorkspace, receiveTransfer } from './address-transfer.mjs';
+import { canonicalUrl, legacyOrigin, publicRoutes, siteName } from './site.mjs';
 import { categoryById, dcById } from './dc-data.mjs';
-import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle } from './concept.mjs';
-import { conditions, powerById, slug } from './entropy-data.mjs';
-import { archetypeSlots, calculate, inOriginKit, integer, newSheet, normalizeSheet, quotePower, sign, uid } from './entropy.mjs';
-import { pick } from './randomness.mjs';
+import { available, compatibleDraft, conceptToSheet, normalizeDraft, settle, stages } from './concept.mjs';
+import { conditions, equipmentById, powerById, slug } from './entropy-data.mjs';
+import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, integer, newSheet, normalizeSheet, quotePower, sign, uid } from './entropy.mjs';
+import { pick, randomIndex } from './randomness.mjs';
+import { limitationExamples, referenceForPower, statuses } from './rule-options.mjs';
+import {
+  actionsForTurn, applyInterlude, conditionAt, damageDieSize, finishScene, markConditions, newTurn,
+  recoverChoices, recoverDetermination, setCurrentDetermination,
+} from './play.mjs';
 import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs } from './sheet-view.mjs';
 import { createBackup, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
 import { button, esc, icon } from './ui.mjs';
@@ -14,13 +21,13 @@ const topbar = document.querySelector('#topbar');
 const dialog = document.querySelector('#dialog');
 const notice = document.querySelector('#toast');
 const printArea = document.querySelector('#print-area');
-const routes = new Set(['/', '/random', '/roletas', '/fichas', '/fontes']);
+const routes = new Set(publicRoutes);
 const titles = {
   '/': 'Torre de Vigilância · Justice League Unlimited RPG',
-  '/random': 'DC Random · Torre de Vigilância',
-  '/roletas': 'DC Roletas · Torre de Vigilância',
-  '/fichas': 'Fichas de Herói · Torre de Vigilância',
-  '/fontes': 'Fontes e créditos · Torre de Vigilância',
+  '/random': siteName + ' · DC Random',
+  '/roletas': siteName + ' · DC Roletas',
+  '/fichas': siteName + ' · Fichas de Herói',
+  '/fontes': siteName + ' · Fontes e créditos',
 };
 const workspace = loadWorkspace();
 workspace.history = workspace.history.filter((id) => typeof id === 'string' && Object.hasOwn(dcById, id));
@@ -41,7 +48,9 @@ function currentSheet() {
 
 function render() {
   const path = route();
+  const showStatuses = main.querySelector('.status-options')?.open;
   document.title = titles[path];
+  document.querySelector('link[rel="canonical"]').href = canonicalUrl(path);
   if (topbar.dataset.path !== path) {
     topbar.innerHTML = header(path);
     topbar.dataset.path = path;
@@ -55,8 +64,19 @@ function render() {
     const sheet = currentSheet();
     main.innerHTML = sheet ? sheetView(sheet, state.tab) : archiveView(workspace);
     if (sheet && !state.saved) saveLabel();
+    if (showStatuses && sheet) {
+      const disclosure = main.querySelector('.status-options');
+      if (disclosure) disclosure.open = true;
+    }
   } else if (path === '/fontes') main.innerHTML = sourcesView();
   else main.innerHTML = homeView(workspace);
+  if (location.origin === legacyOrigin && hasWorkspaceData(workspace)) {
+    main.insertAdjacentHTML('afterbegin', '<section class="address-notice panel"><div><strong>Novo endereço da Torre de Vigilância</strong>' +
+      '<p>Copie suas fichas, seus salvos e o rascunho para continuar no endereço principal.</p></div><div class="button-row">' +
+      button('Transferir dados', 'transfer-data', 'copy', 'btn primary') +
+      (workspace.characters.length ? button('Exportar fichas', 'export-all', 'download', 'btn') : '') +
+      '<a href="' + esc(canonicalUrl(path)) + '" class="btn">Abrir endereço principal</a></div></section>');
+  }
 }
 
 function redrawWheel() {
@@ -155,6 +175,14 @@ function updateInline(sheet) {
     cell.textContent = value >= 0 ? '+' + value : String(value);
   }
   document.querySelector('#pax-balance')?.classList.toggle('over', stats.left < 0);
+  for (const heading of main.querySelectorAll('[data-row-title]')) {
+    const [type, id] = heading.dataset.rowTitle.split(':');
+    const row = (type === 'powers' ? stats.powerRows : sheet[type]).find((item) => item.id === id);
+    const spec = row && collections[type].index[row.key];
+    const name = row?.name || spec?.name || collections[type].singular + ' personalizado';
+    heading.textContent = name;
+    heading.closest('.resource-row')?.querySelector('[data-action="remove-row"]')?.setAttribute('aria-label', 'Remover ' + name);
+  }
   for (const label of main.querySelectorAll('[data-row-value]')) {
     const [type, id] = label.dataset.rowValue.split(':');
     const row = (type === 'powers' ? stats.powerRows : sheet[type]).find((item) => item.id === id);
@@ -167,7 +195,7 @@ function updateInline(sheet) {
       label.textContent = [sign(stats.attack + row.attack), row.damage].filter(Boolean).join(' · ');
     } else {
       const gifts = stats.gifts[type];
-      label.textContent = (gifts?.has(row.key) ? 0 : row.pax ?? option?.pax ?? (type === 'equipment' ? 0 : 4)) + ' PAX';
+      label.textContent = (gifts?.has(row.key) ? 0 : row.pax ?? (type === 'equipment' ? equipmentCost(row) : option?.pax ?? 4)) + ' PAX';
     }
   }
 }
@@ -180,6 +208,13 @@ function makeDraw() {
   workspace.history = [item.id, ...workspace.history.filter((id) => id !== item.id)].slice(0, 30);
   persist();
   render();
+  revealResult();
+}
+
+function revealResult() {
+  const output = main.querySelector('.random-result');
+  output?.focus({ preventScroll: true });
+  output?.scrollIntoView({ block: 'nearest' });
 }
 
 function openDialog(title, content, type = null) {
@@ -207,26 +242,26 @@ function setDraft(next) {
 function changeDraft(field, value) {
   const next = normalizeDraft({ ...workspace.draft, [field]: value });
   if (!compatibleDraft(next) && Object.keys(next.picks).length) {
-    if (field === 'expansion' || field === 'tier') {
-      const complete = Boolean(currentConcept(workspace.draft));
-      const compatible = settle(next, undefined, undefined, !complete);
-      if (compatible) {
-        setDraft(compatible);
-        return;
-      }
+    const compatible = settle(next, undefined, undefined, true);
+    if (!compatible) {
       render();
       toast('Desafixe as opções incompatíveis antes de mudar a configuração.');
-      return;
+    } else {
+      const cleared = stages.filter((item) => next.picks[item.id] && !compatible.picks[item.id]);
+      setDraft(compatible);
+      toast('Escolhas que precisam de novo giro: ' + cleared.map((item) => item.name).join(', ') + '.');
     }
+  } else {
+    setDraft(next);
   }
-  setDraft(next);
+  main.querySelector('[data-draft="' + field + '"]')?.focus({ preventScroll: true });
 }
 
 function spin(all) {
   if (state.busy) return;
   const draft = workspace.draft;
   const stage = draft.active;
-  const choices = available(draft, stage);
+  const choices = available(draft, stage, !all);
   if (!all && (draft.locks.includes(stage) || !choices.length)) return;
   const chosen = !all ? pick(choices).key : undefined;
   const next = settle(draft, all ? undefined : stage, chosen);
@@ -237,9 +272,10 @@ function spin(all) {
   const canvas = document.querySelector('#wheel');
   const index = choices.findIndex((item) => item.key === next.picks[stage]);
   if (!canvas || index < 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    setDraft(next);
+    finishSpin(next, all);
     return;
   }
+  if (all) drawWheel(canvas, choices);
   state.busy = true;
   main.querySelectorAll('button, input, select').forEach((control) => { control.disabled = true; });
   canvas.style.transition = 'transform 1.05s cubic-bezier(.1,.67,.11,1)';
@@ -247,22 +283,68 @@ function spin(all) {
   state.animation = window.setTimeout(() => {
     state.busy = false;
     state.animation = null;
-    setDraft(next);
-    main.querySelector('[data-action="' + (all ? 'spin-all' : 'spin-one') + '"]')?.focus({ preventScroll: true });
+    finishSpin(next, all);
   }, 1080);
+}
+
+function finishSpin(next, all) {
+  const cleared = stages.filter((item) => workspace.draft.picks[item.id] && !next.picks[item.id]);
+  setDraft(next);
+  const control = main.querySelector('[data-action="' + (all ? 'spin-all' : 'spin-one') + '"]:enabled');
+  (control ?? main.querySelector('#wheel-heading'))?.focus({ preventScroll: true });
+  if (cleared.length) toast('Escolhas que precisam de novo giro: ' + cleared.map((item) => item.name).join(', ') + '.');
+}
+
+function queryMatches(text, query) {
+  const normalize = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  return normalize(text).includes(normalize(query.trim()));
+}
+
+function wheelOptionRows(draft, query) {
+  const choices = available(draft, draft.active);
+  const fixed = draft.locks.includes(draft.active);
+  const chance = choices.length ? (100 / choices.length).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : '';
+  const listed = choices.filter((item) => queryMatches(item.name + ' ' + (item.group ?? '') + ' ' + (item.theme ?? ''), query));
+  return listed.map((item) => '<button class="catalog-row" type="button" data-action="pick-option" data-id="' + esc(item.key) + '"' +
+    (fixed ? ' disabled' : '') + '><span><strong>' + esc(item.name) + '</strong>' +
+    (item.group ? '<small>' + esc(item.group) + (item.page ? ' · p. ' + item.page : '') + '</small>' : '') +
+    '</span><span>' + chance + '</span></button>').join('') || '<p class="fine muted empty-line">Nenhuma opção encontrada.</p>';
 }
 
 function wheelOptions() {
   const draft = workspace.draft;
-  const choices = available(draft, draft.active);
-  const fixed = draft.locks.includes(draft.active);
-  const chance = choices.length ? (100 / choices.length).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : '';
-  openDialog('Opções da roleta', choices.length ? '<p class="fine muted">' +
-    (fixed ? 'Desafixe esta roleta para mudar a escolha.' : 'Cada opção abaixo tem a mesma chance neste giro. Você também pode escolher pelo nome.') +
-    '</p><div class="catalog-list">' +
-    choices.map((option) => '<button class="catalog-row" type="button" data-action="pick-option" data-id="' + esc(option.key) + '"' +
-      (fixed ? ' disabled' : '') + '><span><strong>' + esc(option.name) + '</strong></span><span>' + chance + '</span></button>').join('') +
-    '</div>' : '<p>As escolhas fixadas esgotaram as combinações desta roleta.</p>');
+  const stage = stages.find((item) => item.id === draft.active);
+  const choices = available(draft, stage.id);
+  const fixed = draft.locks.includes(stage.id);
+  openDialog('Opções · ' + stage.name, choices.length ? '<p class="fine muted">' +
+    (fixed ? 'Desafixe esta roleta para mudar a escolha.' : 'Escolha pelo nome ou gire para sortear entre as opções compatíveis.') + '</p>' +
+    '<label class="field">Buscar opção<input id="wheel-query" type="search" autofocus placeholder="Nome ou grupo"></label>' +
+    '<div id="wheel-results" class="catalog-list">' + wheelOptionRows(draft, '') + '</div>' :
+    '<p>Mude uma escolha anterior ou desafixe uma opção para abrir novas combinações.</p>');
+}
+
+function powerReference(id) {
+  const power = powerById[id];
+  const records = referenceForPower(id);
+  if (!power || !records.length) return;
+  const grades = [...new Set(records.map(([grade]) => grade))].toSorted((a, b) => a - b);
+  openDialog(power.name, '<p class="fine muted">Habilidades e escolhas no Livro Básico. Confira os efeitos nas páginas indicadas.</p>' +
+    grades.map((grade) => '<div class="reference-rank"><h3>' + (grade ? 'Grau ' + grade : 'Referências de uso e escolhas') + '</h3><ul>' +
+      records.filter(([rank]) => grade === rank).map(([, page, label]) => '<li><span>' + esc(label) + '</span><small>p. ' + page + '</small></li>').join('') +
+      '</ul></div>').join(''));
+}
+
+function makeEquipped(sheet, list, row) {
+  row.equipped = true;
+  const armor = list === 'equipment' && equipmentById[row.key]?.group === 'Armadura';
+  const suit = list === 'powers' && row.key === 'exoesqueleto';
+  if (!armor && !suit) return;
+  for (const item of sheet.equipment) {
+    if (item.id !== row.id && equipmentById[item.key]?.group === 'Armadura') item.equipped = false;
+  }
+  for (const item of sheet.powers) {
+    if (item.id !== row.id && item.key === 'exoesqueleto') item.equipped = false;
+  }
 }
 
 function openCatalog(type) {
@@ -277,15 +359,21 @@ function openCatalog(type) {
 }
 
 function addRow(type, key) {
+  const sheet = currentSheet();
   const group = collections[type];
-  if (!group || (key && !Object.hasOwn(group.index, key))) return;
-  dialog.close();
-  updateSheet((sheet) => {
-    const entry = { id: uid(), key, grade: 1 };
-    if (type === 'equipment' && group.index[key]?.group === 'Armadura') entry.equipped = true;
-    sheet[type].push(entry);
+  if (!sheet || !group || (key && !Object.hasOwn(group.index, key))) return;
+  if (type === 'powers' && blockedByOrigin(sheet, powerById[key])) return;
+  if (dialog.open) dialog.close();
+  const id = uid();
+  updateSheet((draft) => {
+    const grade = type === 'powers' ? calculate(draft).gifts.powers[key] ?? 1 : 1;
+    const entry = { id, key, grade };
+    draft[type].push(entry);
+    if (type === 'equipment' && group.index[key]?.group === 'Armadura' || key === 'equipamento-unico') makeEquipped(draft, type, entry);
   });
-  main.querySelectorAll('.resource-row').item(main.querySelectorAll('.resource-row').length - 1)?.querySelector('input')?.focus({ preventScroll: true });
+  const row = main.querySelector('[data-resource="' + CSS.escape(id) + '"]');
+  row?.scrollIntoView({ block: 'nearest' });
+  row?.querySelector('input, select, textarea')?.focus({ preventScroll: true });
 }
 
 function downloadJson(sheets, name) {
@@ -347,28 +435,78 @@ function stepTracker(data) {
       sheet.scene.uses[id] = integer((sheet.scene.uses[id] ?? 3) + delta, 0, 3);
     } else if (key === 'current') {
       const stats = calculate(sheet);
-      sheet.scene.current = Math.max(0, stats.currentDeterm + delta);
-    } else if (key === 'reputation') sheet.scene.reputation = integer(sheet.scene.reputation + delta, -3, 3);
-    else if (key === 'actions' || key === 'points') sheet.scene[key] = integer(sheet.scene[key] + delta, 0, key === 'actions' ? 3 : 999);
+      setCurrentDetermination(sheet, stats.currentDeterm, integer(stats.currentDeterm + delta, 0, 100000));
+    } else if (key === 'extra') markConditions(sheet, integer(sheet.scene.extraMarked + delta, 0, sheet.extraConditions));
+    else if (key === 'reputation') sheet.scene.reputation = integer(sheet.scene.reputation + delta, -3, 3);
+    else if (key === 'actions' || key === 'points') sheet.scene[key] = integer(sheet.scene[key] + delta, 0, key === 'actions' ? actionsForTurn(sheet) : 999);
   });
   main.querySelector('[data-key="' + CSS.escape(key) + '"][data-delta="' + delta + '"]')?.focus({ preventScroll: true });
 }
 
+function openRecovery() {
+  const sheet = currentSheet();
+  if (!sheet) return;
+  const stats = calculate(sheet);
+  const choices = recoverChoices(sheet, stats);
+  if (!choices.length) return;
+  const options = choices.map((count) => '<option value="' + count + '">' + count + (count === 1 ? ' Ação' : ' Ações') + ' · ' +
+    count + 'd' + damageDieSize(stats) + '</option>').join('');
+  openDialog('Recuperar-se', '<p class="fine muted">Gaste de 1 a 3 Ações e use o Dado de Dano do seu Tier. Disponível uma vez por Cena.</p>' +
+    '<label class="field">Ações a gastar<select id="recovery-cost" autofocus>' + options + '</select></label>' +
+    '<label class="field">Total rolado<input type="number" min="1" max="' + damageDieSize(stats) + '" id="recovery-total" inputmode="numeric"></label>' +
+    '<p id="recovery-range" class="fine muted">Role 1d' + damageDieSize(stats) + '.</p><div class="button-row">' +
+    button('Rolar dados', 'roll-recovery', 'shuffle', 'btn') + button('Aplicar recuperação', 'apply-recovery', 'plus', 'btn primary', 'disabled') + '</div>');
+}
+
+function recoveryForm() {
+  const sheet = currentSheet();
+  const cost = dialog.querySelector('#recovery-cost');
+  const field = dialog.querySelector('#recovery-total');
+  if (!sheet || !cost || !field) return null;
+  const stats = calculate(sheet);
+  const count = Number(cost.value);
+  const die = damageDieSize(stats);
+  return { sheet, stats, field, count, die, total: Number(field.value) };
+}
+
+function refreshRecovery() {
+  const form = recoveryForm();
+  if (!form) return;
+  const { field, count, die, total } = form;
+  field.min = count;
+  field.max = count * die;
+  dialog.querySelector('#recovery-range').textContent = 'Role ' + count + 'd' + die + ' e registre um total de ' + count + ' a ' + count * die + '.';
+  dialog.querySelector('[data-action="apply-recovery"]').disabled = !field.value || !Number.isInteger(total) || total < count || total > count * die;
+}
+
+function openInterlude() {
+  const sheet = currentSheet();
+  if (!sheet) return;
+  openDialog('Recuperação do interlúdio', '<p class="fine muted">Registre como o interlúdio terminou. A recuperação de Determinação e Condições segue o livro básico, p. 228.</p><div class="dialog-options">' +
+    '<div>' + button('Concluído', 'apply-interlude', 'check', 'btn primary', 'data-id="completo"') + '<p>Recupera a Determinação e desmarca uma Condição.</p></div>' +
+    '<div>' + button('Interrompido', 'apply-interlude', 'alert', 'btn', 'data-id="interrompido"') + '<p>Recupera até metade da Determinação máxima e mantém a trilha marcada.</p></div>' +
+    '<div>' + button('Tratar suas feridas', 'apply-interlude', 'shield', 'btn', 'data-id="cura"') + '<p>Interlúdio completo dedicado à cura. Limpa toda a trilha.</p></div></div>');
+}
+
 const actions = {
+  'transfer-data': () => beginTransfer(workspace, toast),
   draw: makeDraw,
   category: ({ id }) => {
     if (id !== 'all' && !Object.hasOwn(categoryById, id)) return;
+    if (random.category !== id) random.result = '';
     random.category = id;
     render();
+    main.querySelector('[data-action="category"][data-id="' + id + '"]')?.focus({ preventScroll: true });
   },
   'random-scope': ({ scope }) => {
     workspace.randomScope = scope;
     random.result = '';
     persist();
     render();
+    main.querySelector('[data-action="random-scope"][data-scope="' + scope + '"]')?.focus({ preventScroll: true });
   },
   'random-archive': ({ id }) => { random.archive = id; render(); },
-  'random-show': ({ id }) => { if (dcById[id]) { random.result = id; render(); } },
+  'random-show': ({ id }) => { if (dcById[id]) { random.result = id; render(); revealResult(); } },
   'use-reference': ({ id }) => {
     workspace.draft.ref = id;
     persist();
@@ -381,7 +519,18 @@ const actions = {
     render();
     toast(saved ? 'Referência removida dos salvos.' : 'Referência salva.');
   },
-  stage: ({ id }) => setDraft({ ...workspace.draft, active: id }),
+  stage: ({ id }) => {
+    setDraft({ ...workspace.draft, active: id });
+    main.querySelector('#wheel-heading')?.focus({ preventScroll: true });
+  },
+  'next-stage': () => {
+    const index = stages.findIndex((item) => item.id === workspace.draft.active);
+    const next = stages.slice(index + 1).find((item) => !workspace.draft.picks[item.id]) ??
+      stages.find((item) => !workspace.draft.picks[item.id]);
+    if (!next) return;
+    setDraft({ ...workspace.draft, active: next.id });
+    main.querySelector('#wheel-heading')?.focus({ preventScroll: true });
+  },
   lock: ({ id }) => {
     const draft = workspace.draft;
     if (!draft.picks[id]) return;
@@ -389,7 +538,10 @@ const actions = {
     setDraft({ ...draft, locks });
   },
   'clear-reference': () => setDraft({ ...workspace.draft, ref: '' }),
-  'reset-concept': () => setDraft({ ...workspace.draft, picks: {}, locks: [] }),
+  'reset-concept': () => {
+    setDraft({ ...workspace.draft, active: 'origin', picks: {}, locks: [] });
+    main.querySelector('#wheel-heading')?.focus({ preventScroll: true });
+  },
   'spin-all': () => spin(true),
   'spin-one': () => spin(false),
   'wheel-options': wheelOptions,
@@ -398,7 +550,7 @@ const actions = {
     const next = settle(draft, draft.active, id);
     if (!next) return;
     dialog.close();
-    setDraft(next);
+    finishSpin(next, false);
   },
   'concept-sheet': () => {
     const sheet = conceptToSheet(workspace.draft);
@@ -414,6 +566,7 @@ const actions = {
   },
   'close-dialog': () => dialog.close(),
   'open-catalog': ({ list }) => openCatalog(list),
+  'power-reference': ({ id }) => powerReference(id),
   'add-row': ({ list, id }) => addRow(list, id ?? ''),
   'remove-row': ({ list, id }) => {
     if (!Object.hasOwn(collections, list)) return;
@@ -458,15 +611,45 @@ const actions = {
     window.print();
   },
   track: stepTracker,
-  turn: () => updateSheet((sheet) => { sheet.scene.actions = 3; }),
-  recover: () => updateSheet((sheet) => { sheet.scene.current = null; }),
+  turn: () => updateSheet(newTurn),
+  recover: openRecovery,
+  'roll-recovery': () => {
+    const form = recoveryForm();
+    if (!form) return;
+    form.field.value = Array.from({ length: form.count }, () => randomIndex(form.die) + 1).reduce((sum, die) => sum + die, 0);
+    refreshRecovery();
+  },
+  'apply-recovery': () => {
+    const form = recoveryForm();
+    if (!form) return;
+    const result = structuredClone(form.sheet);
+    if (!recoverDetermination(result, form.stats, form.count, form.total)) return;
+    dialog.close();
+    updateSheet((sheet) => { sheet.scene = result.scene; });
+    toast('Recuperação aplicada.');
+  },
+  'end-scene': () => { updateSheet(finishScene); toast('Cena encerrada.'); },
+  interlude: openInterlude,
+  'apply-interlude': ({ id }) => {
+    if (!['completo', 'interrompido', 'cura'].includes(id)) return;
+    dialog.close();
+    updateSheet((sheet) => applyInterlude(sheet, calculate(sheet), id));
+    toast('Interlúdio registrado.');
+  },
   refill: () => updateSheet((sheet) => { sheet.scene.uses = {}; }),
 };
 
 document.addEventListener('click', (event) => {
   const control = event.target.closest('[data-action]');
   if (control && actions[control.dataset.action]) {
-    if (!control.disabled && !state.busy) actions[control.dataset.action](control.dataset);
+    if (!control.disabled && !state.busy) {
+      actions[control.dataset.action](control.dataset);
+      if (!control.isConnected && document.activeElement === document.body) {
+        const selector = Object.entries(control.dataset).map(([key, value]) =>
+          '[data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + '="' + CSS.escape(value) + '"]').join('');
+        main.querySelector(selector + ':enabled')?.focus({ preventScroll: true });
+      }
+    }
     return;
   }
   const anchor = event.target.closest('a[href]');
@@ -487,20 +670,41 @@ function updateField(control, fullRender) {
     let target = next;
     let field = path[0];
     if (path.length === 2) [target, field] = [next[path[0]], path[1]];
-    if (path.length === 3) {
+    if (path.length >= 3) {
       target = next[path[0]].find((item) => item.id === path[1]);
       field = path[2];
     }
+    if (target && path.length === 5 && field === 'choices') {
+      const slot = integer(path[3], 0, 14);
+      target.choices[slot] ??= { key: '', detail: '' };
+      target = target.choices[slot];
+      field = path[4];
+    }
     if (!target || !Object.hasOwn(target, field)) return;
     if (field === 'archetype' && raw !== next.archetype) next.skills = [];
+    if (field === 'key' && path.length === 5 && raw !== target.key) target.detail = '';
     target[field] = raw;
+    if (field === 'equipped' && raw) makeEquipped(next, path[0], target);
+    if (field === 'limitName') {
+      const example = limitationExamples.find((item) => item.name === raw);
+      if (example && example.types.length === 1) next.limitType = example.types[0];
+    }
     if (field === 'origin' && !inOriginKit(next, powerById[next.freePower])) next.freePower = '';
   }, fullRender);
   if (fullRender) main.querySelector('[data-field="' + CSS.escape(control.dataset.field) + '"]')?.focus({ preventScroll: true });
+  else if (control.dataset.field === 'limitName') main.querySelector('[data-field="limitType"]').value = currentSheet().limitType;
 }
 
 document.addEventListener('input', (event) => {
   const control = event.target;
+  if (control.id === 'wheel-query') {
+    dialog.querySelector('#wheel-results').innerHTML = wheelOptionRows(workspace.draft, control.value);
+    return;
+  }
+  if (control.id === 'recovery-total') {
+    refreshRecovery();
+    return;
+  }
   if (control.id === 'catalog-query' && state.modal?.type === 'catalog') {
     dialog.querySelector('#catalog-results').innerHTML = libraryRows(state.modal.list, control.value, currentSheet());
     return;
@@ -510,7 +714,11 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const control = event.target;
-  if (control.dataset.draft) changeDraft(control.dataset.draft, control.type === 'checkbox' ? control.checked : control.value);
+  if (control.id === 'recovery-cost') {
+    dialog.querySelector('#recovery-total').value = '';
+    refreshRecovery();
+  }
+  else if (control.dataset.draft) changeDraft(control.dataset.draft, control.type === 'checkbox' ? control.checked : control.value);
   else if (control.dataset.field && ['select-one', 'select-multiple', 'checkbox'].includes(control.type)) updateField(control, true);
   else if (control.dataset.skill) {
     const skill = control.dataset.skill;
@@ -526,15 +734,47 @@ document.addEventListener('change', (event) => {
   } else if (control.dataset.condition) {
     const condition = control.dataset.condition;
     if (!conditions.includes(condition)) return;
+    updateSheet((sheet) => conditionAt(sheet, condition, control.checked));
+    main.querySelector('[data-condition="' + CSS.escape(condition) + '"]')?.focus({ preventScroll: true });
+  } else if (statuses.includes(control.dataset.status)) {
+    const status = control.dataset.status;
     updateSheet((sheet) => {
-      sheet.scene.conditions = control.checked ? [...sheet.scene.conditions, condition] : sheet.scene.conditions.filter((item) => item !== condition);
-    }, false);
+      const set = new Set(sheet.scene.statuses);
+      if (control.checked) set.add(status);
+      else set.delete(status);
+      sheet.scene.statuses = [...set];
+      sheet.scene.actions = Math.min(sheet.scene.actions, actionsForTurn(sheet));
+    });
+    main.querySelector('[data-status="' + CSS.escape(status) + '"]')?.focus({ preventScroll: true });
   }
 });
 
 window.addEventListener('popstate', () => { cancelSpin(); render(); });
 window.addEventListener('afterprint', () => { printArea.replaceChildren(); });
+main.addEventListener('error', (event) => {
+  const image = event.target;
+  const visual = image.closest?.('.random-visual');
+  if (!visual || image.tagName !== 'IMG') return;
+  image.remove();
+  visual.classList.add('result-art');
+}, true);
 document.fonts?.ready.then(() => { if (route() === '/roletas' && !state.busy) redrawWheel(); });
 
-if (route() === '/fichas' && new URLSearchParams(location.search).has('novo')) addSheet(newSheet(), true);
-else render();
+if (location.origin === legacyOrigin && !hasWorkspaceData(workspace)) {
+  location.replace(canonicalUrl(route() + location.search + location.hash));
+} else {
+  receiveTransfer((incoming) => {
+    const merged = mergeWorkspace(state.saved ? loadWorkspace() : workspace, incoming);
+    if (!saveWorkspace(merged)) {
+      toast('O armazenamento local atingiu o limite. As fichas continuam no endereço anterior.');
+      return false;
+    }
+    Object.assign(workspace, merged);
+    workspace.draft = normalizeDraft(workspace.draft);
+    render();
+    toast('Dados transferidos para este endereço.');
+    return true;
+  });
+  if (route() === '/fichas' && new URLSearchParams(location.search).has('novo')) addSheet(newSheet(), true);
+  else render();
+}

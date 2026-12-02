@@ -2,6 +2,10 @@ import {
   archetypeById, attributes, conditions, equipmentById, knowledgeById,
   originById, powerById, tierNumber, tiers, traitById,
 } from './entropy-data.mjs';
+import {
+  additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, embeddedPowerById, martialPowers, statuses,
+  uniqueEquipmentKinds, weaponTypes,
+} from './rule-options.mjs';
 
 export const uid = () => globalThis.crypto?.randomUUID?.() ?? 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 export const sign = (value) => value >= 0 ? '+' + value : String(value);
@@ -43,6 +47,13 @@ function normalizeRow(raw) {
     attack: integer(value.attack, -100, 100),
     damage: clean(value.damage, 85),
     reach: clean(value.reach, 50),
+    damageType: damageTypes.includes(value.damageType) ? value.damageType : '',
+    weaponType: weaponTypes.includes(value.weaponType) ? value.weaponType : '',
+    material: ['kryptonita', 'metal-enesimo', 'promecio'].includes(value.material) ? value.material : '',
+    expandedReach: value.expandedReach === true,
+    embeddedPower: known(value.embeddedPower, embeddedPowerById),
+    equipmentKind: uniqueEquipmentKinds.includes(value.equipmentKind) ? value.equipmentKind : '',
+    choices: Array.from(takeList(value.choices, 15), (row) => ({ key: clean(row?.key, 170), detail: clean(row?.detail, 120) })),
   };
 }
 
@@ -53,6 +64,8 @@ function validDataImage(value) {
 export function normalizeSheet(raw) {
   const value = record(raw);
   const tracked = record(value.scene);
+  const extraConditions = integer(value.extraConditions ?? 0, 0, 20);
+  const marked = conditions.findLastIndex((item) => takeList(tracked.conditions, 6).includes(item));
   const sheet = {
     id: safeId(value.id),
     createdAt: clean(value.createdAt, 60),
@@ -65,18 +78,23 @@ export function normalizeSheet(raw) {
     favorite: value.favorite === true,
     earned: integer(value.earned),
     determinationPax: integer(value.determinationPax),
+    extraConditions,
     portrait: validDataImage(value.portrait) ? value.portrait : '',
     inspiration: takeList(value.inspiration, 20).filter((id) => typeof id === 'string').map((id) => clean(id, 150)),
     skills: [...new Set(takeList(value.skills, 20).filter((item) => typeof item === 'string').map((item) => clean(item, 110)))],
-    cloneKit: [...new Set(takeList(value.cloneKit, 85).map((item) => known(item, powerById)).filter(Boolean))],
+    cloneKit: [...new Set(takeList(value.cloneKit, Object.keys(powerById).length).map((item) => known(item, powerById)).filter(Boolean))],
     attrs: Object.fromEntries(attributes.map((attr) => [attr, integer(record(value.attrs)[attr], 0, 300)])),
     bonus: Object.fromEntries(bonusFields.map((field) => [field, integer(record(value.bonus)[field] ?? 0, -100, 100)])),
     scene: {
       current: tracked.current == null ? null : integer(tracked.current, 0, 100000),
       actions: integer(tracked.actions ?? 3, 0, 3),
       points: integer(tracked.points, 0, 999),
-      conditions: conditions.filter((item) => takeList(tracked.conditions, 6).includes(item)),
+      conditions: conditions.slice(0, marked + 1),
+      extraMarked: marked >= 0 ? extraConditions : integer(tracked.extraMarked ?? 0, 0, extraConditions),
+      statuses: statuses.filter((item) => takeList(tracked.statuses, statuses.length).includes(item)),
       status: clean(tracked.status, 350),
+      recovered: tracked.recovered === true,
+      recoveryTurn: tracked.recoveryTurn === true,
       reputation: integer(tracked.reputation ?? 0, -3, 3),
       uses: Object.fromEntries(Object.entries(record(tracked.uses)).slice(0, 120).map(([id, count]) => [clean(id, 95), integer(count, 0, 3)])),
     },
@@ -93,6 +111,11 @@ export function inOriginKit(sheet, power) {
   if (origin.id === 'clone') return sheet.cloneKit.includes(power.id) || sheet.cloneExtra === power.id;
   if (origin.id === 'construto' && sheet.constructElement === power.id) return true;
   return origin.kit.includes(power.id) || origin.kit.includes(power.group);
+}
+
+export function blockedByOrigin(sheet, power) {
+  if (!power || inOriginKit(sheet, power) || originBenefits(sheet).powers[power.id]) return false;
+  return originById[sheet.origin]?.strict === true || (sheet.origin === 'velocista' && power.group === 'Superpoder');
 }
 
 export function originBenefits(sheet) {
@@ -139,6 +162,11 @@ export function quotePower(sheet, item, gifts = originBenefits(sheet).powers) {
   const free = sheet.freePower === item.key && inside ? 1 : 0;
   const paid = Math.max(0, item.grade - inherent - free);
   if (item.pax != null) return item.pax;
+  if (item.key === 'equipamento-unico') {
+    const unit = embeddedPowerById[item.embeddedPower]?.pax;
+    return unit == null ? null : item.grade * (unit + 2);
+  }
+  if (item.key === 'treinamento-adicional') return inside || !sheet.origin ? option.pax : option.pax * 2;
   if (!paid) return 0;
   if (!option || option.pax == null) return null;
   const elevated = sheet.origin === 'novo-deus' && tierNumber(sheet.tier) >= 4 && sheet.exclusivePower === option.id;
@@ -154,6 +182,14 @@ function duplicates(rows) {
     counts.set(item.key, (counts.get(item.key) ?? 0) + 1);
   }
   return [...counts].filter(([, count]) => count > 1).map(([id]) => id);
+}
+
+export function equipmentCost(item) {
+  const gear = equipmentById[item.key];
+  if (gear?.group !== 'Arma') return gear?.pax ?? 0;
+  const material = equipmentById[item.material]?.pax ?? 0;
+  const range = item.key === 'arma-a-distancia' && item.expandedReach ? 5 : 0;
+  return gear.pax + material + range;
 }
 
 export function calculate(sheet) {
@@ -212,19 +248,51 @@ export function calculate(sheet) {
   let metaMax = 0;
   const portador = sheet.traits.some((item) => item.key === 'portador');
   let outsideArtifacts = 0;
+  let uniqueItems = 0;
+  const learnedExtra = new Set();
   for (const item of powerRows) {
     const power = powerById[item.key];
     const title = power?.name || item.name || 'Poder personalizado';
     const inside = inOriginKit(sheet, power);
     const inherent = gifts.powers[item.key] ?? 0;
     if (!power && !item.name.trim()) warn('Dê um nome ao Poder personalizado.');
+    if (item.key === 'equipamento-unico') {
+      if (item.equipped) uniqueItems++;
+      if (!item.embeddedPower || !item.equipmentKind || !item.name?.trim()) warn('Identifique o Equipamento Único e escolha o tipo e o Poder incorporado.');
+    }
+    if (item.key === 'treinamento-adicional') {
+      const extra = additionalTrainingOptions(sheet).find((choice) => choice.id === item.choices?.[0]?.key);
+      if (!extra || (learnedExtra.has(extra.id) && !extra.repeatable)) warn('Escolha uma técnica válida de Treinamento Adicional.');
+      else learnedExtra.add(extra.id);
+    }
+    if (power && choiceCount(item.key, item.grade)) {
+      const options = choicesForPower(item.key, item.grade);
+      const selected = (item.choices ?? []).filter((choice) => choice.key);
+      const count = choiceCount(item.key, item.grade);
+      if (selected.length < count) warn(title + ' ainda tem escolhas a preencher.');
+      if (selected.length > count || selected.some((choice) => !options.some((entry) => entry.id === choice.key))) {
+        error('Revise as escolhas e o Grau em ' + title + '.');
+      }
+      const keys = new Set();
+      let firstPassives = 0;
+      for (const [slot, choice] of (item.choices ?? []).entries()) {
+        const exact = options.find((entry) => entry.id === choice.key);
+        if (!exact) continue;
+        if (keys.has(choice.key) && !exact.repeatable) error(title + ' tem uma escolha repetida.');
+        if (exact.repeatable && !choice.detail.trim()) warn('Indique o elemento da técnica em ' + title + '.');
+        if (martialPowers.includes(item.key) && slot < 2 && exact.passive) firstPassives++;
+        if (martialPowers.includes(item.key) && exact.rank > Math.max(1, slot)) error('Há uma técnica acima do Grau disponível na posição escolhida.');
+        keys.add(choice.key);
+      }
+      if (firstPassives > 1) error('Escolha até uma técnica passiva entre as duas iniciais de ' + title + '.');
+    }
     const cost = quotePower(sheet, item, gifts.powers);
     if (cost == null) warn('Informe o custo de ' + title + ' em PAX.');
     else costs.powers += cost;
     if (power && origin) {
       const isArtifact = power.group === 'Artefato';
-      if (isArtifact && !inside && !inherent) outsideArtifacts++;
-      if (!inside && !inherent && (origin.strict || (origin.id === 'velocista' && power.group === 'Superpoder'))) {
+      if (isArtifact && item.key !== 'equipamento-unico' && !inside && !inherent) outsideArtifacts++;
+      if (blockedByOrigin(sheet, power)) {
         error(title + ' fica fora do kit permitido para ' + origin.name + '.');
       }
       if (item.grade > Math.max(inherent, maxPowerGrade(sheet, power))) {
@@ -242,6 +310,7 @@ export function calculate(sheet) {
     }
     if (item.key === 'velocidade-sobre-humana') initiative += 5;
   }
+  if (uniqueItems > Math.max(1, Math.floor(activeAttrs.Espírito / 3))) error('O limite de Equipamentos Únicos portados depende do Espírito. Confira quais o herói leva.');
   if (metaMax > 1) error('Na criação de Metahumano, apenas um Poder pode alcançar o teto do Tier.');
   if (outsideArtifacts > Number(portador)) warn('Confira o acesso aos Artefatos fora da Origem. O Traço Portador cobre um Artefato.');
   for (const key of duplicates(sheet.powers)) {
@@ -266,7 +335,9 @@ export function calculate(sheet) {
   let armorCount = 0;
   for (const item of sheet.equipment) {
     const gear = equipmentById[item.key];
-    costs.equipment += item.pax ?? gear?.pax ?? 0;
+    costs.equipment += item.pax ?? equipmentCost(item);
+    if (gear?.group === 'Arma' && item.key === 'arma-marcial' && !item.weaponType) warn('Escolha o tipo da arma marcial.');
+    if (gear?.group === 'Arma' && item.key === 'arma-a-distancia' && item.material === 'metal-enesimo') error('Metal Enésimo para armas se aplica às marciais.');
     if (!gear && !item.name.trim()) warn('Complete o nome de um Equipamento.');
     if (item.equipped && gear?.group === 'Armadura') {
       armorCount++;
@@ -275,7 +346,8 @@ export function calculate(sheet) {
       activeAttrs.Agilidade += gear.agility;
     }
   }
-  if (armorCount > 1) warn('Há mais de uma armadura marcada em uso. Confira o acúmulo com o Editor.');
+  if (armorCount > 1) error('Use uma armadura por vez.');
+  if (armorCount && powerRows.some((item) => item.key === 'exoesqueleto' && item.equipped)) error('Armadura e Exoesqueleto não podem ser usados ao mesmo tempo.');
   const spent = Object.values(costs).reduce((sum, value) => sum + value, 0);
   const budget = tier.pax + sheet.earned;
   const left = budget - spent;

@@ -1,6 +1,6 @@
 # Torre de Vigilância
 
-Site em português brasileiro para explorar a DC Comics e criar personagens de Justice League Unlimited RPG. Projeto de fãs, com a fase de Mark Waid e Dan Mora como ponto de partida. Reúne DC Random, DC Roletas e Fichas de Herói no mesmo endereço.
+Site em português brasileiro para explorar a DC Comics e criar personagens de Justice League Unlimited RPG. Projeto de fãs, com a fase de Mark Waid e Dan Mora como ponto de partida. Reúne DC Random, DC Roletas e Fichas de Herói no [endereço principal](https://torre-de-vigilancia.vercel.app/). No domínio anterior, use Transferir dados para copiar o conteúdo local para o domínio novo.
 
 ## Executar
 
@@ -9,7 +9,7 @@ Site em português brasileiro para explorar a DC Comics e criar personagens de J
 - `npm run dev` para abrir em http://localhost:4173
 - `npm run build` para gerar os arquivos estáticos em `dist/`
 
-Na Vercel, importe o repositório DC-Random como **Other**, com a raiz do repositório e Node.js 24.x. O arquivo `vercel.json` configura o build, o diretório publicado e o acesso direto às rotas. A aplicação usa o armazenamento do navegador e permite exportar ou importar arquivos JSON de fichas.
+Na Vercel, importe o repositório torre-de-vigilancia como **Other**, com a raiz do repositório e Node.js 24.x. O arquivo `vercel.json` configura o build, o diretório publicado e o acesso direto às rotas. A aplicação usa o armazenamento do navegador e permite exportar ou importar arquivos JSON de fichas.
 
 ## De onde veio a estrutura
 
@@ -22,7 +22,7 @@ Na Vercel, importe o repositório DC-Random como **Other**, com a raiz do reposi
 - `app/dc-directory.mjs` guarda as 13 páginas do diretório da DC consultadas em 2 de dezembro de 2026. `app/dc-data.mjs` acrescenta as entradas com contexto, as edições e o recorte de Waid e Mora. Identificadores estáveis preservam o histórico, os favoritos e as referências nas fichas.
 - `app/entropy-data.mjs` referencia o livro básico brasileiro de 336 páginas, em especial as páginas 48 a 199. `app/entropy.mjs` calcula PAX, atributos e valores derivados. Atualize os dois em conjunto quando a editora revisar a edição e mantenha a validação consistente com a ficha e as roletas.
 - A prévia de **Vanguard Bay** acrescenta Experimento, Cria de Coral Gate, Bandoleiro, Repórter da VBN e o registro da Reputação coletiva. Meta-Animal segue a versão incorporada ao livro básico. Linhas de Defesa, Quickplay de agosto e A Czarnian and a Half foram consultados como material de apoio. Terra-24 foi consultada como continuidade de mesa à parte.
-- As entradas das fichas levam à página pertinente do livro. Técnicas, componentes de Poderes, bônus condicionais, exceções negociadas e custos sem valor único podem ser registrados nos campos de notas e ajustes. O botão de impressão gera uma ficha com os dados do personagem, em papel A4.
+- O índice de habilidades em `app/power-index.mjs` leva à página pertinente do livro básico. As escolhas de Treinamento Marcial, Sentidos Especiais, Aliado Robótico e Exoesqueleto são preenchidas na ficha. Efeitos situacionais e exceções negociadas podem ser registrados nos detalhes e ajustes. O painel de mesa segue as regras de Recuperar-se, Condições, Status e recuperação de Interlúdio. A ficha para impressão usa papel A4.
 - O catálogo e os créditos da arte oficial da DC aparecem em [Fontes e créditos](/fontes). O repositório contém recortes otimizados da arte promocional publicada pela DC, com origem identificada. O livro básico e as aventuras são consultados nas fontes da editora.
 
 ## Fontes centrais

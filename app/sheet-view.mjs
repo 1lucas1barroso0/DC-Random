@@ -3,7 +3,12 @@ import {
   knowledge, knowledgeById, limitationTypes, originById, originElements, origins, powers, powerById,
   tierOrder, tiers, traits, traitById,
 } from './entropy-data.mjs';
-import { archetypeSlots, calculate, inOriginKit, maxPowerGrade, quotePower, sign } from './entropy.mjs';
+import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, maxPowerGrade, quotePower, sign } from './entropy.mjs';
+import {
+  additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, limitationExamples, martialPowers,
+  reachOptions, referenceForPower, statuses, uniqueEquipmentKinds, uniqueEquipmentPowers, weaponTypes,
+} from './rule-options.mjs';
+import { actionsForTurn, recoverChoices } from './play.mjs';
 import { art, dcById, links } from './dc-data.mjs';
 import { badge, button, esc, external, icon, input, link, options, section, select, textarea } from './ui.mjs';
 import { inlineSheet, pageHeading } from './views.mjs';
@@ -19,7 +24,7 @@ export const collections = {
   powers: { name: 'Poderes', singular: 'Poder', index: powerById, options: powers, glyph: 'zap' },
   knowledge: { name: 'Conhecimentos', singular: 'Conhecimento', index: knowledgeById, options: knowledge, glyph: 'book' },
   traits: { name: 'Traços', singular: 'Traço', index: traitById, options: traits, glyph: 'gem' },
-  equipment: { name: 'Equipamentos', singular: 'Equipamento', index: equipmentById, options: equipment, glyph: 'shield' },
+  equipment: { name: 'Equipamentos', singular: 'Equipamento', index: equipmentById, options: equipment.filter((item) => item.group !== 'Modificação'), glyph: 'shield' },
   attacks: { name: 'Ataques', singular: 'Ataque', index: {}, options: [], glyph: 'sword' },
 };
 
@@ -38,7 +43,6 @@ export function archiveView(workspace) {
 
 const numeric = (label, field, value, min = 0, max = 10000, step = 1) => input(label, field, value,
   'type="number" inputmode="numeric" min="' + min + '" max="' + max + '" step="' + step + '"');
-const labeledSelect = (values, current, placeholder = 'Selecione') => options(values, current, placeholder);
 const countText = (value) => Number.isInteger(value) ? String(value) : value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const check = (name, field, value) => '<label class="checkbox"><input type="checkbox" data-field="' + esc(field) + '"' + (value ? ' checked' : '') + '> ' + esc(name) + '</label>';
 const byPowers = (keys) => keys.map((key) => powerById[key]).filter(Boolean);
@@ -75,6 +79,8 @@ function originBox(sheet) {
 function identityView(sheet) {
   const archetype = archetypeById[sheet.archetype];
   const eligible = archetypes.filter((item) => item.source !== 'Vanguard Bay' || sheet.expansion || item.id === sheet.archetype);
+  const limitList = '<datalist id="limit-examples">' + limitationExamples.map((item) =>
+    '<option value="' + esc(item.name) + '">' + esc(item.types.join(' ou ')) + '</option>').join('') + '</datalist>';
   const referenceLinks = sheet.inspiration.map((id) => dcById[id]).filter(Boolean)
     .map((item) => external(item.url, item.name, 'inline-link')).join('');
   const artField = '<div class="portrait-edit"><div class="portrait ' + (sheet.portrait ? 'has-portrait' : '') + '">' +
@@ -97,7 +103,7 @@ function identityView(sheet) {
         archetype.skills.map((item) => '<label class="checkbox"><input type="checkbox" data-skill="' + esc(item) + '" ' +
           (sheet.skills.includes(item) ? 'checked' : '') + '> ' + esc(item) + '</label>').join('') + '</div></div>' : ''), 'orbit') +
     section('Limitações e história', 'Registre o que está em jogo quando o personagem age.',
-      '<div class="form-grid two">' + input('Limitação pessoal', 'limitName', sheet.limitName) +
+      '<div class="form-grid two">' + input('Limitação pessoal', 'limitName', sheet.limitName, 'list="limit-examples" placeholder="Escolha um exemplo ou digite a sua"') + limitList +
       select('Tipo da Limitação', 'limitType', limitationTypes, sheet.limitType, 'Definir com o Editor') + '</div>' +
       textarea('Como a Limitação se manifesta', 'limitNote', sheet.limitNote, 'rows="2"') +
       input('Motivação', 'mission', sheet.mission) +
@@ -135,51 +141,126 @@ function statsView(sheet, stats) {
       numeric('Ajuste de Defesa', 'bonus.defense', sheet.bonus.defense, -100, 100) +
       numeric('Ajuste de RD', 'bonus.rd', sheet.bonus.rd, -100, 100) +
       numeric('Ajuste de Iniciativa', 'bonus.initiative', sheet.bonus.initiative, -100, 100) +
-      numeric('Ajuste de Ataque', 'bonus.attack', sheet.bonus.attack, -100, 100) + '</div>', 'target');
+      numeric('Ajuste de Ataque', 'bonus.attack', sheet.bonus.attack, -100, 100) +
+      numeric('Caixas adicionais de Cansado', 'extraConditions', sheet.extraConditions, 0, 20) + '</div>', 'target');
+}
+
+function availableChoice(item, slot, sheet) {
+  if (item.key === 'treinamento-adicional') return additionalTrainingOptions(sheet);
+  const chosen = item.choices[slot]?.key;
+  const acquired = new Set(item.choices.filter((_, index) => index !== slot).map((choice) => choice.key));
+  const martial = martialPowers.includes(item.key);
+  const basePas = martial && slot < 2 && item.choices[1 - slot]?.key &&
+    choicesForPower(item.key, 1).some((choice) => choice.id === item.choices[1 - slot].key && choice.passive);
+  const grade = martial ? Math.min(item.grade, Math.max(1, slot)) : item.grade;
+  return choicesForPower(item.key, grade).filter((entry) => entry.id === chosen ||
+    (entry.repeatable || !acquired.has(entry.id)) && !(basePas && entry.passive));
+}
+
+function powerChoices(item, sheet, prefix) {
+  const extra = item.key === 'treinamento-adicional';
+  const slots = extra ? 1 : choiceCount(item.key, item.grade);
+  if (!slots) return '';
+  const count = Math.min(slots, 8);
+  const label = extra || martialPowers.includes(item.key) ? 'Técnica' : item.key.endsWith('-especial') ? 'Sentido escolhido' : 'Melhoria';
+  const guide = extra ? 'Escolha uma técnica de um Treinamento Marcial que o herói possua.' :
+    martialPowers.includes(item.key) ? 'As duas primeiras técnicas são de Grau 1 e incluem até uma passiva.' : '';
+  return '<fieldset class="row-choices"><legend>Escolhas do Poder</legend>' + (guide ? '<p class="fine muted">' + guide + '</p>' : '') +
+    '<div class="form-grid two">' + Array.from({ length: count }, (_, slot) => {
+      const values = availableChoice(item, slot, sheet);
+      const choice = item.choices[slot];
+      const setting = values.find((entry) => entry.id === choice?.key);
+      const incomplete = choice?.key && !setting ? [{ id: choice.key, name: 'Escolha anterior · revisar' }] : [];
+      const title = count === 1 ? label : label + ' ' + (slot + 1);
+      return select(title, prefix + '.choices.' + slot + '.key', [...values, ...incomplete], choice?.key ?? '', 'Selecione') +
+        (setting?.repeatable ? input('Elemento da técnica', prefix + '.choices.' + slot + '.detail', choice.detail, 'placeholder="Ex. gelo"') : '');
+    }).join('') + '</div></fieldset>';
+}
+
+function powerFields(item, sheet, stats, prefix, spec) {
+  const unique = item.key === 'equipamento-unico';
+  const key = item.key;
+  const max = Math.max(maxPowerGrade(sheet, spec), stats.gifts.powers[key] ?? 0);
+  const allowedGrades = Array.from({ length: Math.max(1, Number.isFinite(max) ? max : 0) }, (_, index) => String(index + 1));
+  if (Number.isFinite(max) && item.grade > max && !allowedGrades.includes(String(item.grade))) {
+    allowedGrades.push({ id: String(item.grade), name: item.grade + ' · revisar' });
+  }
+  const gradeControl = spec ? select('Grau', prefix + '.grade', allowedGrades, String(item.grade)) :
+    numeric('Grau', prefix + '.grade', item.grade, 1, Number.isFinite(max) ? Math.max(max, 1) : 100);
+  let content = '<div class="form-grid three">' + gradeControl +
+    numeric('Custo total manual em PAX', prefix + '.pax', item.pax ?? '', 0, 10000, 1) +
+    (spec && spec.group !== 'Artefato' ? check('Limitação de Poder · p. 197', prefix + '.limited', item.limited) : '') + '</div>';
+  if (unique) {
+    content += input('Nome do Equipamento Único', prefix + '.name', item.name) + '<div class="form-grid two">' +
+      select('Formato', prefix + '.equipmentKind', uniqueEquipmentKinds, item.equipmentKind, 'Selecione') +
+      select('Poder incorporado', prefix + '.embeddedPower', uniqueEquipmentPowers, item.embeddedPower, 'Selecione') + '</div>' +
+      check('Equipamento portado', prefix + '.equipped', item.equipped);
+  }
+  if (key === 'exoesqueleto') content += check('Exoesqueleto em uso', prefix + '.equipped', item.equipped);
+  if (spec) content += '<p class="fine muted">Livro básico · p. ' + spec.page +
+    (sheet.origin && !unique ? ' · ' + (inOriginKit(sheet, spec) ? 'pertence ao kit' : 'fora do kit') : '') +
+    (Number.isFinite(max) ? ' · Grau ' + max + ' como teto padrão' : '') + '</p>';
+  return content + powerChoices(item, sheet, prefix);
+}
+
+function gearFields(item, prefix, spec) {
+  if (spec?.group === 'Armadura') return check('Armadura em uso', prefix + '.equipped', item.equipped);
+  if (spec?.group !== 'Arma') return '';
+  const melee = item.key === 'arma-marcial';
+  const materials = ['kryptonita', 'metal-enesimo', 'promecio'].filter((key) => melee || key !== 'metal-enesimo').map((key) => ({
+    id: key, name: equipmentById[key].name + ' · +' + equipmentById[key].pax + ' PAX',
+  }));
+  return '<div class="form-grid two">' + input('Nome da arma', prefix + '.name', item.name) +
+    select('Material especial', prefix + '.material', materials, item.material, 'Padrão') +
+    (melee ? select('Tipo de arma marcial', prefix + '.weaponType', weaponTypes, item.weaponType, 'Selecione') :
+      check('Alcance Afastado · +5 PAX', prefix + '.expandedReach', item.expandedReach)) + '</div>';
 }
 
 function rowEditor(type, item, sheet, stats) {
   const group = collections[type];
   const spec = group.index[item.key];
-  const title = spec?.name ?? (item.name || group.singular + ' personalizado');
+  const title = item.name || spec?.name || group.singular + ' personalizado';
   const prefix = type + '.' + item.id;
-  const remove = item.granted ? '' : '<button class="icon-btn danger" type="button" data-action="remove-row" data-list="' + type +
-    '" data-id="' + esc(item.id) + '" aria-label="' + esc('Remover ' + title) + '">' + icon('trash') + '</button>';
+  const rowId = 'data-list="' + type + '" data-id="' + esc(item.id) + '"';
+  const remove = item.granted ? '' : '<button class="icon-btn danger" type="button" data-action="remove-row" ' +
+    rowId + ' aria-label="' + esc('Remover ' + title) + '">' + icon('trash') + '</button>';
+  const reference = type === 'powers' && referenceForPower(item.key).length ? button('Habilidades', 'power-reference', 'book', 'btn compact',
+    'data-id="' + item.key + '" aria-label="' + esc('Consultar habilidades de ' + spec.name) + '"') : '';
   let fields = '';
   let currency = '';
   if (item.granted) {
-    fields = '<p class="fine muted">Benefício de Origem. Se desejar aumentar o Grau, adicione este Poder pelo catálogo.</p>';
+    fields = '<div class="button-row"><p class="fine muted">Poder recebido pela Origem.</p>' +
+      button('Configurar Poder', 'add-row', 'settings', 'btn compact', 'data-list="powers" data-id="' + item.key + '"') + '</div>';
   } else {
-    if (!spec) fields += input('Nome', prefix + '.name', item.name);
+    if (!spec && type !== 'powers') fields += input('Nome', prefix + '.name', item.name);
     if (type === 'powers') {
-      const max = maxPowerGrade(sheet, spec);
       const cost = quotePower(sheet, item, stats.gifts.powers);
-      const inside = inOriginKit(sheet, spec);
       currency = (cost == null ? 'Definir custo' : cost + ' PAX') + ' · Grau ' + item.grade;
-      fields += '<div class="form-grid three">' + numeric('Grau', prefix + '.grade', item.grade, 1, 100) +
-        numeric('Custo total manual em PAX', prefix + '.pax', item.pax ?? '', 0, 10000) +
-        (spec && spec.group !== 'Artefato' ? check('Limitação de Poder · p. 197', prefix + '.limited', item.limited) : '') + '</div>' +
-        (spec ? '<p class="fine muted">Livro básico · p. ' + spec.page + (sheet.origin ? (inside ? ' · pertence ao kit' : ' · fora do kit') : '') +
-          (Number.isFinite(max) ? ' · Grau ' + max + ' como teto padrão' : '') + '</p>' : '');
+      if (!spec) fields += input('Nome', prefix + '.name', item.name);
+      fields += powerFields(item, sheet, stats, prefix, spec);
     } else if (type === 'attacks') {
-      fields += '<div class="form-grid three">' + numeric('Ajuste sobre o ataque base', prefix + '.attack', item.attack, -100, 100) +
+      fields += '<div class="form-grid two">' + numeric('Ajuste sobre o ataque base', prefix + '.attack', item.attack, -100, 100) +
         input('Dano', prefix + '.damage', item.damage, 'placeholder="Ex. 1d6 + 3"') +
-        input('Alcance', prefix + '.reach', item.reach, 'placeholder="Ex. Adjacente"') + '</div>';
+        select('Tipo de Dano', prefix + '.damageType', damageTypes, item.damageType, 'Selecione') +
+        input('Alcance', prefix + '.reach', item.reach, 'list="attack-reaches" placeholder="Escolha ou digite o alcance"') + '</div>';
       currency = sign(stats.attack + item.attack) + (item.damage ? ' · ' + item.damage : '');
     } else {
       const isGift = type === 'knowledge' ? stats.gifts.knowledge.has(item.key) : type === 'traits' && stats.gifts.traits.has(item.key);
-      currency = (isGift ? 0 : item.pax ?? spec?.pax ?? (type === 'equipment' ? 0 : 4)) + ' PAX';
-      fields += '<div class="form-grid two">' + numeric('Custo manual em PAX', prefix + '.pax', item.pax ?? '', 0, 10000) +
-        (spec?.group === 'Armadura' ? check('Armadura em uso', prefix + '.equipped', item.equipped) : '') + '</div>';
+      const price = type === 'equipment' ? equipmentCost(item) : spec?.pax ?? 4;
+      currency = (isGift ? 0 : item.pax ?? price) + ' PAX';
+      fields += numeric('Custo manual em PAX', prefix + '.pax', item.pax ?? '', 0, 10000);
+      if (type === 'equipment') fields += gearFields(item, prefix, spec);
     }
-    fields += textarea(type === 'powers' ? 'Técnicas, ativações e efeitos' : 'Detalhes', prefix + '.note', item.note, 'rows="2"');
+    fields += textarea(type === 'powers' ? 'Ativações, condições e detalhes' : 'Detalhes', prefix + '.note', item.note, 'rows="2"');
   }
-  return '<article class="resource-row"><div class="resource-header"><div><h3>' + esc(title) + '</h3><p class="fine"' + (item.granted ? '' : ' data-row-value="' + type + ':' + esc(item.id) + '"') + '>' +
-    esc(item.granted ? 'Origem · Grau ' + item.grade : currency) + '</p></div>' + remove + '</div>' + fields + '</article>';
+  return '<article class="resource-row" data-resource="' + esc(item.id) + '"><div class="resource-header"><div><h3 data-row-title="' + type + ':' +
+    esc(item.id) + '">' + esc(title) + '</h3><p class="fine"' + (item.granted ? '' : ' data-row-value="' + type + ':' + esc(item.id) + '"') + '>' +
+    esc(item.granted ? 'Origem · Grau ' + item.grade : currency) + '</p></div><div class="button-row">' + reference + remove +
+    '</div></div>' + fields + '</article>';
 }
 
 function resourcesView(sheet, stats) {
-  const freeOptions = stats.powerRows.filter(({ key }) => inOriginKit(sheet, powerById[key])).map(({ key }) => powerById[key]);
+  const freeOptions = stats.powerRows.filter(({ key }) => !['treinamento-adicional', 'equipamento-unico'].includes(key) && inOriginKit(sheet, powerById[key])).map(({ key }) => powerById[key]);
   const uniqueOptions = [...new Map(freeOptions.map((item) => [item.id, item])).values()];
   const free = select('Grau gratuito do Kit de Poderes', 'freePower', uniqueOptions, sheet.freePower, uniqueOptions.length ? 'Selecione' : 'Adicione um Poder do kit');
   return Object.entries(collections).map(([type, config]) => {
@@ -189,39 +270,63 @@ function resourcesView(sheet, stats) {
     const addBtn = button('Adicionar', 'open-catalog', 'plus', 'btn compact', 'data-list="' + type + '" aria-label="Adicionar ' + config.singular + '"');
     return section(config.name, type === 'powers' ? 'Catálogo do livro básico, com Grau e PAX.' : '',
       (type === 'powers' ? free : '') +
+      (type === 'attacks' ? '<datalist id="attack-reaches">' + reachOptions.map((value) => '<option>' + value + '</option>').join('') + '</datalist>' : '') +
       (gifted.length ? '<p class="fine muted">Da Origem · ' + esc(gifted.join(', ')) + '</p>' : '') +
       (rows.length ? '<div class="resource-list">' + rows.map((item) => rowEditor(type, item, sheet, stats)).join('') + '</div>' :
         '<p class="fine muted empty-line">Use Adicionar para preencher esta seção.</p>'), config.glyph, addBtn);
   }).join('');
 }
 
-function tracker(label, key, value, description) {
+function tracker(label, key, value, description, min = 0, max = 100000) {
+  const minus = 'data-key="' + key + '" data-delta="-1" aria-label="Diminuir ' + label + '"' + (Number(value) <= min ? ' disabled' : '');
+  const plus = 'data-key="' + key + '" data-delta="1" aria-label="Aumentar ' + label + '"' + (Number(value) >= max ? ' disabled' : '');
   return '<div class="tracker"><span>' + esc(label) + '</span><div class="track-number">' +
-    button('Diminuir ' + label, 'track', 'minus', 'icon-btn icon-only', 'data-key="' + key + '" data-delta="-1" aria-label="Diminuir ' + label + '"') +
-    '<output>' + esc(value) + '</output>' +
-    button('Aumentar ' + label, 'track', 'plus', 'icon-btn icon-only', 'data-key="' + key + '" data-delta="1" aria-label="Aumentar ' + label + '"') +
+    button('Diminuir ' + label, 'track', 'minus', 'icon-btn icon-only', minus) +
+    '<output aria-live="polite">' + esc(value) + '</output>' +
+    button('Aumentar ' + label, 'track', 'plus', 'icon-btn icon-only', plus) +
     '</div><small>' + esc(description) + '</small></div>';
 }
 
 function playView(sheet, stats) {
   const gadgets = sheet.equipment.filter((item) => equipmentById[item.key]?.group === 'Apetrecho');
-  return section('Painel de mesa', 'Os registros da cena ficam junto da ficha.', '<div class="track-grid">' +
-    tracker('Determinação atual', 'current', stats.currentDeterm, 'Base atual · ' + stats.maxDeterm) +
-    tracker('Pontos de Roteiro', 'points', sheet.scene.points, 'Registro da Edição') +
-    tracker('Ações', 'actions', sheet.scene.actions, 'Por turno · até 3') + '</div>' +
+  const choices = recoverChoices(sheet, stats);
+  let recoveryHint = '';
+  if (sheet.scene.recovered) recoveryHint = 'Recuperação já usada nesta cena.';
+  else if (sheet.scene.statuses.includes('Exausto')) recoveryHint = 'Exausto impede recuperar Determinação.';
+  else if (actionsForTurn(sheet) === 0) recoveryHint = 'Seu herói está sem condições de agir.';
+  else if (stats.currentDeterm >= stats.maxDeterm) recoveryHint = 'Determinação já está no máximo.';
+  else if (!choices.length) recoveryHint = 'Recuperar-se exige pelo menos uma Ação disponível.';
+  const automatic = stats.currentDeterm === 0 && !sheet.scene.statuses.includes('Vulnerável');
+  const active = [...sheet.scene.statuses, ...(automatic ? ['Vulnerável'] : [])];
+  return section('Painel de mesa', 'Registre os recursos do turno e as mudanças de cena.', '<div class="track-grid">' +
+    tracker('Determinação atual', 'current', stats.currentDeterm, 'Máximo da ficha · ' + stats.maxDeterm) +
+    tracker('Pontos de Roteiro', 'points', sheet.scene.points, 'Registro da Edição', 0, 999) +
+    tracker('Ações', 'actions', sheet.scene.actions, 'Ações base no turno', 0, actionsForTurn(sheet)) + '</div>' +
     '<div class="button-row">' + button('Novo turno', 'turn', 'history', 'btn') +
-    button('Recuperar Determinação', 'recover', 'plus', 'btn') + '</div>', 'target') +
-    section('Condições e Status', '', '<div class="condition-grid">' + conditions.map((name) =>
+    button('Recuperar-se', 'recover', 'plus', 'btn', choices.length ? '' : 'disabled') +
+    button('Encerrar cena', 'end-scene', 'check', 'btn') +
+    button('Recuperação do interlúdio', 'interlude', 'book', 'btn') + '</div>' +
+    (recoveryHint ? '<p class="fine muted">' + recoveryHint + '</p>' : '') +
+    (sheet.scene.recoveryTurn ? '<p class="fine muted">Recuperar-se conta como um ataque para a penalidade de ataques múltiplos neste turno.</p>' : ''), 'target') +
+    section('Condições e Status', 'Condições seguem a ordem da trilha. Os Status são marcados à medida que entram em jogo.',
+      (sheet.extraConditions ? tracker('Caixas adicionais marcadas', 'extra', sheet.scene.extraMarked,
+        sheet.scene.conditions.length ? 'Desmarque a trilha normal primeiro' : 'Cansado adicionais',
+        sheet.scene.conditions.length ? sheet.extraConditions : 0, sheet.extraConditions) : '') +
+      '<div class="condition-grid">' + conditions.map((name) =>
       '<label class="checkbox condition"><input type="checkbox" data-condition="' + esc(name) + '" ' +
       (sheet.scene.conditions.includes(name) ? 'checked' : '') + '> ' + esc(name) + '</label>').join('') + '</div>' +
-      textarea('Status e efeitos ativos', 'scene.status', sheet.scene.status, 'rows="3"') +
-      (sheet.expansion ? tracker('Reputação do grupo', 'reputation', sign(sheet.scene.reputation), 'Vanguard Bay · de −3 a +3') : ''), 'shield') +
-    (gadgets.length ? section('Apetrechos', 'Controle os usos disponíveis na Edição.', '<div class="track-grid">' +
-      gadgets.map((item) => tracker(equipmentById[item.key].name, 'use:' + item.id, sheet.scene.uses[item.id] ?? 3, 'Usos restantes')).join('') +
-      '</div>' + button('Repor apetrechos', 'refill', 'history', 'btn'), 'gem') : '') +
+      (active.length ? '<div class="badges">' + active.map((name) => badge(name + (name === 'Vulnerável' && automatic ? ' · sem Determinação' : ''), 'gold')).join('') + '</div>' : '') +
+      '<details class="row-disclosure status-options"><summary>Marcar Status · livro básico, pp. 216–217</summary><div class="status-grid">' +
+      statuses.map((name) => '<label class="checkbox"><input type="checkbox" data-status="' + esc(name) + '"' +
+        (sheet.scene.statuses.includes(name) ? ' checked' : '') + '> ' + esc(name) + '</label>').join('') + '</div></details>' +
+      textarea('Outros efeitos e duração', 'scene.status', sheet.scene.status, 'rows="3"') +
+      (sheet.expansion ? tracker('Reputação do grupo', 'reputation', sign(sheet.scene.reputation), 'Vanguard Bay · de −3 a +3', -3, 3) : ''), 'shield') +
+    (gadgets.length ? section('Apetrechos', 'Altere os usos conforme a Edição.', '<div class="track-grid">' +
+      gadgets.map((item) => tracker(equipmentById[item.key].name, 'use:' + item.id, sheet.scene.uses[item.id] ?? 3, 'Usos restantes', 0, 3)).join('') +
+      '</div>' + button('Repor apetrechos', 'refill', 'history', 'btn', gadgets.some((item) => (sheet.scene.uses[item.id] ?? 3) < 3) ? '' : 'disabled'), 'gem') : '') +
     section('Ataques e anotações', '', statStrip(stats) +
       (sheet.attacks.length ? '<ul class="attack-list">' + sheet.attacks.map((item) => '<li><b>' + esc(item.name || 'Ataque') +
-        '</b><span>' + [sign(stats.attack + item.attack), item.damage, item.reach].filter(Boolean).map(esc).join(' · ') + '</span></li>').join('') + '</ul>' : '') +
+        '</b><span>' + [sign(stats.attack + item.attack), item.damage, item.damageType, item.reach].filter(Boolean).map(esc).join(' · ') + '</span></li>').join('') + '</ul>' : '') +
       textarea('Anotações', 'notes', sheet.notes, 'rows="6"'), 'book');
 }
 
@@ -274,25 +379,48 @@ export function printableSheet(sheet, stats = calculate(sheet)) {
   const row = (key, value) => value ? '<div class="print-fact"><b>' + esc(key) + '</b><span>' + esc(value) + '</span></div>' : '';
   const block = (name, body) => body ? '<section class="print-block"><h3>' + esc(name) + '</h3>' + body + '</section>' : '';
   const detail = (title, text) => '<div class="printed-detail"><b>' + esc(title) + '</b>' + (text ? '<p>' + esc(text) + '</p>' : '') + '</div>';
-  const list = (type) => sheet[type].map((item) => detail(collections[type].index[item.key]?.name ?? item.name, item.note)).join('');
+  const list = (type) => sheet[type].map((item) => detail(item.name || collections[type].index[item.key]?.name || collections[type].singular, item.note)).join('');
   const origin = originById[sheet.origin];
   const archetype = archetypeById[sheet.archetype];
+  const activeStatuses = new Set(sheet.scene.statuses);
+  if (stats.currentDeterm === 0) activeStatuses.add('Vulnerável');
+  const originChoices = [row('Grau gratuito', powerById[sheet.freePower]?.name), row('Melhoria de Construto', sheet.constructUpgrade),
+    row('Elemento do Construto', powerById[sheet.constructElement]?.name), row('Matriz do Clone', sheet.cloneMatrix),
+    row('Kit da matriz', sheet.cloneKit.map((id) => powerById[id]?.name).filter(Boolean).join(' · ')),
+    row('Algo Mais', powerById[sheet.cloneExtra]?.name), row('Fonte de Poder', sheet.mythicSource),
+    row('Ascensão Divina', powerById[sheet.exclusivePower]?.name)].filter(Boolean).join('');
   return '<article class="print-sheet"><header class="printed-head"><div><p>JUSTICE LEAGUE UNLIMITED RPG · FICHA DE HERÓI</p><h2>' +
     esc(sheet.name || 'Herói sem nome') + '</h2><p>' + esc([sheet.civil, 'Tier ' + sheet.tier + ' · ' + tiers[sheet.tier].name].filter(Boolean).join(' / ')) +
     '</p></div>' + (sheet.portrait ? '<img src="' + esc(sheet.portrait) + '" alt="">' : '') + '</header>' +
     '<div class="print-facts">' + row('Origem', origin?.name) + row('Arquétipo', archetype?.name) + row('Identidade', sheet.identity) +
     row('Base', sheet.place) + row('Afiliação', sheet.team) + row('PAX gastos', countText(stats.spent) + ' / ' + stats.budget) + '</div>' +
+    block('Escolhas de Origem', originChoices ? '<div class="print-facts">' + originChoices + '</div>' : '') +
     block('Atributos', '<div class="print-attributes">' + attributes.map((attr) => row(attr, sign(stats.attrs[attr]))).join('') + '</div>') +
     block('Valores de jogo', '<div class="print-attributes">' + Object.entries(statLabels).map(([key, label]) => row(label, String(shownStat(key, stats[key])))).join('') + '</div>') +
     block('Condições e cena', '<div class="print-facts">' + row('Determinação atual', String(stats.currentDeterm)) + row('Pontos de Roteiro', String(sheet.scene.points)) +
-    row('Condições', conditions.map((item) => (sheet.scene.conditions.includes(item) ? '☑ ' : '□ ') + item).join('  ')) + row('Status', sheet.scene.status) +
+    row('Ações', String(sheet.scene.actions)) + row('Condições', conditions.map((item) => (sheet.scene.conditions.includes(item) ? '☑ ' : '□ ') + item).join('  ')) +
+    row('Status', [...activeStatuses, sheet.scene.status].filter(Boolean).join(' · ')) +
+    (sheet.extraConditions ? row('Caixas adicionais', sheet.scene.extraMarked + ' / ' + sheet.extraConditions) : '') +
     (sheet.expansion ? row('Reputação do grupo', sign(sheet.scene.reputation)) : '') + '</div>') +
-    block('Poderes', stats.powerRows.map((item) => detail((powerById[item.key]?.name ?? item.name ?? 'Poder') + ' · Grau ' + item.grade, item.note)).join('')) +
+    block('Poderes', stats.powerRows.map((item) => {
+      const title = (item.name || powerById[item.key]?.name || 'Poder') + ' · Grau ' + item.grade;
+      const choiceNames = item.key === 'treinamento-adicional' ? additionalTrainingOptions(sheet) : choicesForPower(item.key, item.grade);
+      const picked = (item.choices ?? []).map(({ key, detail: note }) => {
+        const choice = choiceNames.find((option) => option.id === key);
+        return choice ? [choice.name, note].filter(Boolean).join(' · ') : '';
+      });
+      return detail(title, [...picked, powerById[item.embeddedPower]?.name, item.equipmentKind, item.note].filter(Boolean).join('\n'));
+    }).join('')) +
     block('Habilidades de Arquétipo', sheet.skills.map((name) => detail(name, '')).join('')) +
     block('Conhecimentos', [...stats.gifts.knowledge].filter((id) => !sheet.knowledge.some((item) => item.key === id)).map((id) => detail(knowledgeById[id].name, '')).join('') + list('knowledge')) +
     block('Traços', [...stats.gifts.traits].filter((id) => !sheet.traits.some((item) => item.key === id)).map((id) => detail(traitById[id].name, '')).join('') + list('traits')) +
-    block('Equipamentos', list('equipment')) +
-    block('Ataques', sheet.attacks.map((item) => detail((item.name || 'Ataque') + ' · ' + [sign(stats.attack + item.attack), item.damage, item.reach].filter(Boolean).join(' · '), item.note)).join('')) +
+    block('Equipamentos', sheet.equipment.map((item) => {
+      const spec = equipmentById[item.key];
+      return detail([item.name, spec?.name].filter(Boolean).join(' · ') || 'Equipamento',
+        [item.weaponType, equipmentById[item.material]?.name, item.expandedReach ? 'Alcance Afastado' : '', item.equipped ? 'Em uso' : '',
+          spec?.group === 'Apetrecho' ? (sheet.scene.uses[item.id] ?? 3) + ' usos restantes' : '', item.note].filter(Boolean).join(' · '));
+    }).join('')) +
+    block('Ataques', sheet.attacks.map((item) => detail((item.name || 'Ataque') + ' · ' + [sign(stats.attack + item.attack), item.damage, item.damageType, item.reach].filter(Boolean).join(' · '), item.note)).join('')) +
     block('Limitações', (origin?.limit ? detail('Da Origem', origin.limit) : '') + (archetype ? detail('Do Arquétipo', archetype.limit) : '') +
       (sheet.limitName ? detail([sheet.limitName, sheet.limitType].filter(Boolean).join(' · '), sheet.limitNote) : '')) +
     block('História e anotações', [row('Motivação', sheet.mission), row('Conceito', sheet.concept), row('História', sheet.history), row('Aparência', sheet.appearance), row('Anotações', sheet.notes)].join('')) +
@@ -308,11 +436,12 @@ export function libraryRows(type, query, sheet) {
   return available.length ? available.map((item) => {
     const duplicateAllowed = ['treinamento-adicional', 'equipamento-unico', 'academico'].includes(item.id) || type === 'equipment';
     const duplicate = !duplicateAllowed && sheet[type].some((row) => row.key === item.id);
+    const blocked = type === 'powers' && blockedByOrigin(sheet, item);
     const details = [item.group, item.pax == null ? 'Custo a definir' : item.pax + ' PAX' + (type === 'powers' && item.max > 1 ? '/Grau' : ''),
       item.page ? 'p. ' + item.page : '', item.expansion ? 'Vanguard Bay' : '',
-      type === 'powers' && sheet.origin ? (inOriginKit(sheet, item) ? 'Do kit' : 'Fora do kit') : ''];
+      type === 'powers' && sheet.origin ? (blocked ? 'Indisponível para esta Origem' : inOriginKit(sheet, item) ? 'Do kit' : 'Fora do kit') : ''];
     return '<button type="button" class="catalog-row" data-action="add-row" data-list="' + type + '" data-id="' + item.id + '"' +
-      (duplicate ? ' disabled' : '') + '><span><strong>' + esc(item.name) + '</strong><small>' + esc(details.filter(Boolean).join(' · ')) +
+      (duplicate || blocked ? ' disabled' : '') + '><span><strong>' + esc(item.name) + '</strong><small>' + esc(details.filter(Boolean).join(' · ')) +
       '</small></span>' + icon(duplicate ? 'check' : 'plus') + '</button>';
   }).join('') : '<p class="fine muted empty-line">Nenhuma opção encontrada.</p>';
 }

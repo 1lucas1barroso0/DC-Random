@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { hasWorkspaceData, mergeWorkspace } from '../app/address-transfer.mjs';
 import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle } from '../app/concept.mjs';
-import { dcEntries } from '../app/dc-data.mjs';
-import { categoryById } from '../app/dc-data.mjs';
-import { tiers } from '../app/entropy-data.mjs';
-import { calculate, newSheet } from '../app/entropy.mjs';
+import { categoryById, dcEntries } from '../app/dc-data.mjs';
+import { origins, powers, tiers } from '../app/entropy-data.mjs';
+import { calculate, equipmentCost, newSheet } from '../app/entropy.mjs';
+import { applyInterlude, conditionAt, conditionCount, finishScene, newTurn, recoverChoices, recoverDetermination, setCurrentDetermination } from '../app/play.mjs';
 import { randomIndex } from '../app/randomness.mjs';
-import { createBackup, parseBackup } from '../app/storage.mjs';
+import { choiceCount, choicesForPower, referenceForPower, statuses, uniqueEquipmentPowers } from '../app/rule-options.mjs';
+import { printableSheet } from '../app/sheet-view.mjs';
+import { createBackup, normalizeWorkspace, parseBackup } from '../app/storage.mjs';
 import { randomPool } from '../app/views.mjs';
 
 test('a rejeição da cauda evita viés para um tamanho que não divide 2³²', () => {
@@ -26,7 +29,16 @@ test('a união tem registros únicos e todo recorte recebe as categorias que anu
   assert.ok(current.length > 130);
   assert.ok(current.every((row) => row.current));
   assert.ok(randomPool('all', 'all').length > current.length);
-  assert.ok(randomPool('issues', 'current').some((row) => row.name.endsWith('#25')));
+  for (const category of Object.keys(categoryById)) {
+    const curated = randomPool(category, 'current');
+    assert.ok(curated.length > 0, category);
+    assert.ok(curated.every((row) => row.category === category && row.current));
+    assert.ok(randomPool(category, 'all').length >= curated.length);
+  }
+  const editions = randomPool('issues', 'current');
+  for (let number = 1; number <= 25; number++) {
+    assert.ok(editions.some((row) => row.name === 'Justice League Unlimited #' + number));
+  }
 });
 
 test('o Tier define os valores-base em uma ficha vazia', () => {
@@ -73,6 +85,7 @@ test('um giro isolado preenche somente a roleta e respeita escolhas fixadas', ()
   assert.deepEqual(first.picks, { origin: 'humano' });
   assert.equal(currentConcept(first), null);
   first.locks = ['origin'];
+  assert.equal(settle(first, 'origin', 'construto'), null);
   for (const element of available(first, 'power')) {
     const result = settle(first, 'power', element.key);
     assert.equal(result.picks.origin, 'humano');
@@ -105,4 +118,115 @@ test('importar um backup preserva a ficha sem substituir a original', () => {
   assert.deepEqual(copy.attrs, sheet.attrs);
   assert.deepEqual(copy.scene, sheet.scene);
   assert.throws(() => parseBackup(createBackup([sheet, sheet])), /duplicados/);
+});
+
+test('as roletas levam todas as combinações válidas de Origem, Poder e Tier à ficha', () => {
+  const reachable = new Set();
+  for (const { id: origin } of origins) {
+    for (const tier of Object.keys(tiers)) {
+      const draft = normalizeDraft({ tier, picks: { origin }, locks: ['origin'] });
+      for (const { key: power } of available(draft, 'power')) {
+        const rolled = settle({ ...draft, picks: { origin, power }, locks: ['origin', 'power'] });
+        const sheet = conceptToSheet(rolled);
+        const stats = calculate(sheet);
+        reachable.add(power);
+        assert.ok(sheet.powers.some((item) => item.key === power), power);
+        assert.deepEqual(stats.errors, [], [origin, tier, power].join(' · '));
+      }
+    }
+  }
+  assert.deepEqual(reachable, new Set(powers.map((power) => power.id)));
+});
+
+test('todo poder tem referência e Equipamento Único calcula o poder incorporado por Grau', () => {
+  for (const { id } of powers) assert.ok(referenceForPower(id).length > 0, id);
+  assert.equal(choiceCount('aliado-robotico', 1), 2);
+  assert.equal(choiceCount('exoesqueleto', 2), 3);
+  for (const id of ['anel-do-lanterna-verde', 'forca-de-aceleracao', 'feiticaria']) {
+    assert.ok(!uniqueEquipmentPowers.some((item) => item.id === id));
+  }
+  const equipment = { key: 'arma-a-distancia', material: 'promecio', expandedReach: true };
+  assert.equal(equipmentCost(equipment), 13);
+  const sheet = newSheet({
+    origin: 'humano', tier: 'C',
+    powers: [{ key: 'equipamento-unico', name: 'Escudo', equipmentKind: 'Apetrecho', embeddedPower: 'campo-de-forca', grade: 2, equipped: true }],
+    equipment: [equipment],
+  });
+  assert.equal(calculate(sheet).costs.powers, 10);
+  assert.match(printableSheet(sheet), /Promécio/);
+  assert.match(printableSheet(sheet), /Alcance Afastado/);
+});
+
+test('graduações de Treinamento Marcial não aceitam duas passivas iniciais', () => {
+  const passives = choicesForPower('artes-marciais', 1).filter((choice) => choice.passive);
+  const sheet = newSheet({ powers: [{ key: 'artes-marciais', grade: 1, choices: passives.slice(0, 2).map(({ id }) => ({ key: id })) }] });
+  assert.ok(calculate(sheet).errors.some((message) => message.includes('passiva')));
+});
+
+test('recuperação é limitada à Cena e usa o Dado de Dano e ações disponíveis', () => {
+  const sheet = newSheet({ tier: 'D', scene: { current: 2, actions: 3 } });
+  assert.deepEqual(recoverChoices(sheet, calculate(sheet)), [1, 2, 3]);
+  assert.equal(recoverDetermination(sheet, calculate(sheet), 2, 13), false);
+  assert.equal(recoverDetermination(sheet, calculate(sheet), 2, 7), true);
+  assert.equal(sheet.scene.current, 9);
+  assert.equal(sheet.scene.actions, 1);
+  assert.ok(sheet.scene.recoveryTurn);
+  newTurn(sheet);
+  assert.equal(sheet.scene.actions, 3);
+  assert.equal(sheet.scene.recoveryTurn, false);
+  assert.deepEqual(recoverChoices(sheet, calculate(sheet)), []);
+  finishScene(sheet);
+  assert.deepEqual(recoverChoices(sheet, calculate(sheet)), [1, 2, 3]);
+  sheet.scene.statuses = ['Exausto', 'Atordoado'];
+  newTurn(sheet);
+  assert.equal(sheet.scene.actions, 2);
+  assert.deepEqual(recoverChoices(sheet, calculate(sheet)), []);
+  assert.equal(statuses.length, 19);
+});
+
+test('esgotamento, Caixas adicionais e interlúdios seguem a ordem de Condições', () => {
+  const sheet = newSheet({ tier: 'D', extraConditions: 2, scene: { current: 3, statuses: ['Adormecido'] } });
+  setCurrentDetermination(sheet, 3, 0);
+  assert.deepEqual(sheet.scene.statuses, []);
+  assert.equal(sheet.scene.extraMarked, 1);
+  assert.equal(conditionCount(sheet), 1);
+  assert.match(printableSheet(sheet), /Vulnerável/);
+  conditionAt(sheet, 'Ferido', true);
+  assert.deepEqual(sheet.scene.conditions, ['Cansado', 'Ferido']);
+  assert.equal(conditionCount(sheet), 4);
+  applyInterlude(sheet, calculate(sheet), 'interrompido');
+  assert.equal(sheet.scene.current, 6);
+  assert.equal(conditionCount(sheet), 4);
+  applyInterlude(sheet, calculate(sheet), 'completo');
+  assert.equal(calculate(sheet).currentDeterm, 12);
+  assert.equal(conditionCount(sheet), 3);
+  applyInterlude(sheet, calculate(sheet), 'cura');
+  assert.equal(conditionCount(sheet), 0);
+});
+
+test('migrar duas vezes preserva a ficha mais recente, os salvos e o rascunho em uso', () => {
+  const older = newSheet({ id: 'a', name: 'Antes', updatedAt: '2026-12-01T15:00:00.000Z' });
+  const newer = newSheet({ id: 'a', name: 'Agora', updatedAt: '2026-12-02T15:00:00.000Z' });
+  const incoming = normalizeWorkspace({ characters: [older, newSheet({ id: 'b' })], bookmarks: ['characters:superman'], draft: { picks: { origin: 'clone' } } });
+  const current = normalizeWorkspace({ characters: [newer], bookmarks: ['characters:batman'], draft: { picks: { origin: 'humano' } } });
+  const result = mergeWorkspace(current, incoming);
+  assert.deepEqual(mergeWorkspace(result, incoming), result);
+  assert.deepEqual(result.characters.map(({ id }) => id), ['a', 'b']);
+  assert.equal(result.characters[0].name, 'Agora');
+  assert.equal(result.draft.picks.origin, 'humano');
+  assert.deepEqual(result.bookmarks, ['characters:batman', 'characters:superman']);
+  assert.equal(hasWorkspaceData(normalizeWorkspace()), false);
+  assert.equal(hasWorkspaceData(incoming), true);
+  for (const draft of [{ tier: 'C' }, { expansion: true }]) {
+    const configured = normalizeWorkspace({ draft });
+    assert.equal(hasWorkspaceData(configured), true);
+    assert.deepEqual(mergeWorkspace(configured, incoming).draft, draft);
+  }
+});
+
+test('o JSON exportado importa todos os registros de um arquivo pessoal grande', () => {
+  const sheets = Array.from({ length: 151 }, (_, index) => newSheet({ name: 'Herói ' + (index + 1) }));
+  const imported = parseBackup(createBackup(sheets));
+  assert.equal(imported.length, sheets.length);
+  assert.equal(imported.at(-1).name, sheets.at(-1).name);
 });

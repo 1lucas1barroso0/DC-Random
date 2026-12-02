@@ -66,6 +66,10 @@ export function drawWheel(canvas, items) {
     ctx.lineWidth = 3;
     ctx.stroke();
 
+    const lines = labelLines(item.name);
+    const wedge = 2 * Math.sin(Math.min(Math.PI / 2, item.span / 2)) * (radius - 30);
+    let fontSize = Math.min(35, wedge / (lines.length === 2 ? 2.45 : 1.5));
+    if (fontSize < 18) return;
     const theta = (from + to) / 2;
     const outer = radius - 36;
     const left = Math.cos(theta) < 0;
@@ -74,10 +78,7 @@ export function drawWheel(canvas, items) {
     ctx.textAlign = left ? 'left' : 'right';
     ctx.translate(left ? -outer : outer, 0);
     ctx.textBaseline = 'middle';
-    const lines = labelLines(item.name);
     const maxWidth = radius * .62;
-    const wedge = 2 * Math.sin(Math.min(Math.PI / 2, item.span / 2)) * (radius - 30);
-    let fontSize = Math.max(16, Math.min(35, wedge / (lines.length === 2 ? 2.45 : 1.5)));
     ctx.font = '800 ' + fontSize + 'px "Barlow Condensed", sans-serif';
     const measure = Math.max(...lines.map((line) => ctx.measureText(line).width));
     if (measure > maxWidth) {

@@ -1,7 +1,7 @@
-import { archetypeById, limitationTypes, originById, powerById, tiers } from './entropy-data.mjs';
-import { dcById } from './dc-data.mjs';
-import { inOriginKit, newSheet, originBenefits, uid } from './entropy.mjs';
-import { pick, weightedChoice } from './randomness.mjs';
+import { archetypeById, archetypes, limitationTypes, originById, powerById, powers, tiers } from './entropy-data.mjs';
+import { dcById, dcEntries } from './dc-data.mjs';
+import { blockedByOrigin, inOriginKit, newSheet, originBenefits, uid } from './entropy.mjs';
+import { weightedChoice } from './randomness.mjs';
 
 export const stages = [
   { id: 'origin', name: 'Origem', icon: 'orbit', hint: 'De onde vêm as capacidades do personagem?' },
@@ -24,6 +24,9 @@ const teams = index([
   ['arcana', 'Círculo de ocultistas', 'Um círculo pequeno cuida de acordos e passagens sobrenaturais.'],
   ['resgate', 'Brigada de resgate', 'O primeiro chamado vem de equipes que já cuidam de emergências no lugar.'],
   ['oa', 'Contato com a Tropa dos Lanternas Verdes', 'O vínculo começa por cooperação de campo, sem conceder um anel.'],
+  ['rapina', 'Contato com as Aves de Rapina', 'Conta com contatos para missões discretas e investigações de campo.'],
+  ['sociedade', 'Contato com a Sociedade da Justiça', 'Pode pedir orientação a heróis de outra geração.'],
+  ['desafiadores', 'Contato com os Desafiadores', 'Troca informações com exploradores que investigam fenômenos incomuns.'],
   ['aurora', 'Contato com a Aurora Dourada', 'A equipe local pode se cruzar com o herói no começo da campanha.'],
 ]);
 const drives = index([
@@ -59,15 +62,17 @@ const placeAliases = {
   blue: 'blue-valley', star: 'star-city', blud: 'bludhaven', gorila: 'gorila-city', oa: 'oa',
   gene: 'nova-genese', opal: 'opal-city',
 };
-const place = (key) => dcById['places:' + placeAliases[key]];
+const place = (key) => dcById['places:' + (placeAliases[key] ?? key)];
+const scenePlaces = dcEntries.filter((item) => item.category === 'places' && item.current);
+const presentOption = (options, id) => Object.hasOwn(options, id) ? options[id] : undefined;
 const stageOptions = {
-  origin: (id) => originById[id],
-  archetype: (id) => archetypeById[id],
-  power: (id) => powerById[id],
+  origin: (id) => presentOption(originById, id),
+  archetype: (id) => presentOption(archetypeById, id),
+  power: (id) => presentOption(powerById, id),
   place: (id) => place(id),
-  team: (id) => teams[id],
-  drive: (id) => drives[id],
-  limit: (id) => limits[id],
+  team: (id) => presentOption(teams, id),
+  drive: (id) => presentOption(drives, id),
+  limit: (id) => presentOption(limits, id),
 };
 
 const recipeRows = [
@@ -113,10 +118,27 @@ const recipeRows = [
 ];
 
 const split = (value) => value.split(' ');
-const recipes = recipeRows.map(([name, origin, power, places, archetypes, links, motivation, drawbacks, story, expansion = false]) => ({
-  name, origin: [origin], archetype: split(archetypes), power: [power], place: split(places), team: split(links),
-  drive: split(motivation), limit: split(drawbacks), story, expansion,
-}));
+function playablePowers(origin, first) {
+  const starting = newSheet({ origin });
+  return powers.filter((power) => !blockedByOrigin(starting, power)).map((power) => power.id)
+    .toSorted((a, b) => Number(b === first) - Number(a === first));
+}
+
+const merge = (first, more) => [...new Set([...first, ...more])];
+const coreArchetypes = archetypes.filter((item) => item.source !== 'Vanguard Bay').map((item) => item.id);
+const recipes = recipeRows.map(([name, origin, power, places, archetypeNames, links, motivation, drawbacks, story, expansion = false]) => {
+  const preferredPlaces = split(places);
+  const themes = new Set(preferredPlaces.map((id) => place(id)?.theme));
+  const relatedPlaces = expansion ? [] : scenePlaces.filter((entry) => themes.has(entry.theme))
+    .map((entry) => Object.keys(placeAliases).find((key) => placeAliases[key] === entry.id.slice(7)) ?? entry.id.slice(7));
+  const relationships = [themes.has('street') && 'rapina', themes.has('city') && 'sociedade', themes.has('science') && 'desafiadores'].filter(Boolean);
+  return {
+    name, origin: [origin], archetype: merge(split(archetypeNames), coreArchetypes), power: playablePowers(origin, power),
+    place: merge(preferredPlaces, relatedPlaces), team: merge(split(links), relationships),
+    drive: split(motivation), limit: split(drawbacks), story, expansion,
+    preferred: { power, archetype: split(archetypeNames), place: preferredPlaces },
+  };
+});
 
 export function normalizeDraft(raw = {}) {
   return {
@@ -136,16 +158,21 @@ function eligible(draft, fixed) {
   });
 }
 
-function lockedPicks(draft, skip) {
-  return Object.fromEntries(draft.locks.filter((id) => id !== skip).map((id) => [id, draft.picks[id]]));
+function fixedPicks(draft, stage, preserve = true) {
+  const earlier = preserve && stage ? stageIds.slice(0, stageIds.indexOf(stage)) : [];
+  const fixed = [...new Set([...draft.locks, ...earlier])];
+  return Object.fromEntries(fixed.filter((id) => id !== stage && draft.picks[id]).map((id) => [id, draft.picks[id]]));
 }
 
-export function available(draft, id) {
-  const fixed = lockedPicks(draft, id);
-  const pool = eligible(draft, fixed);
-  const values = [...new Set(pool.flatMap((item) => item[id]))];
-  return values.filter((value) => eligible(draft, { ...fixed, [id]: value }).length)
-    .map((value) => ({ ...stageOptions[id](value), key: value }));
+export function available(draft, id, preserve = true) {
+  const fixed = fixedPicks(draft, id, preserve);
+  const values = [...new Set(eligible(draft, fixed).flatMap((item) => item[id]))];
+  return values.map((value) => ({ ...stageOptions[id](value), key: value }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+export function draftOption(stage, id) {
+  return stageOptions[stage]?.(id);
 }
 
 function themeWeight(recipe, draft) {
@@ -160,7 +187,8 @@ export function compatibleDraft(draft) {
 }
 
 export function settle(draft, active, chosen, preserveExisting = Boolean(active)) {
-  const fixed = lockedPicks(draft, active);
+  if (active && draft.locks.includes(active) && chosen !== draft.picks[active]) return null;
+  const fixed = fixedPicks(draft, active, preserveExisting);
   if (active && chosen) fixed[active] = chosen;
   let pool = eligible(draft, fixed);
   if (!pool.length) return null;
@@ -176,24 +204,39 @@ export function settle(draft, active, chosen, preserveExisting = Boolean(active)
     const options = recipe[id];
     if (fixed[id]) picks[id] = fixed[id];
     else if (preserveExisting && options.includes(previous)) picks[id] = previous;
-    else if (!preserveExisting || id === active) picks[id] = pick(options);
+    else if (!preserveExisting || id === active) {
+      picks[id] = weightedChoice(options.map((value) => ({
+        value, weight: recipe.preferred[id] === value || recipe.preferred[id]?.includes(value) ? 3 : 1,
+      }))).value;
+    }
   }
   return { ...draft, picks };
 }
 
 export function currentConcept(draft) {
   if (!stageIds.every((id) => draft.picks[id])) return null;
-  const recipe = eligible(draft, draft.picks)[0];
+  const options = eligible(draft, draft.picks);
+  const recipe = options.find((item) => item.preferred.power === draft.picks.power) ?? options[0];
   if (!recipe) return null;
   const power = powerById[draft.picks.power];
   const city = place(draft.picks.place);
   const team = teams[draft.picks.team];
   const drive = drives[draft.picks.drive];
   const drawback = limits[draft.picks.limit];
+  const origin = originById[draft.picks.origin];
+  const archetype = archetypeById[draft.picks.archetype];
+  const givenName = recipe.preferred.power === power.id;
+  const firstCase = {
+    science: 'um fenômeno que a equipe local ainda tenta explicar', street: 'um caso que deixou o bairro sem respostas',
+    city: 'uma emergência que mobiliza moradores da região', speed: 'um incidente que deixou pistas em locais afastados',
+    sea: 'um chamado de socorro ligado às águas da região', cosmic: 'um pedido de ajuda que atravessa fronteiras planetárias',
+    magic: 'um acontecimento que escapa às explicações habituais', wild: 'um conflito entre o território local e quem chega de fora',
+  };
+  const situation = givenName ? recipe.story : 'Em ' + city.name + ', o primeiro chamado envolve ' +
+    (firstCase[city.theme] ?? 'um problema que já afeta a comunidade') + '. O herói recorre a ' + power.name + ' durante a missão.';
   return {
-    name: recipe.name, power, city, team, drive, drawback,
-    text: recipe.story + ' ' + drive.detail,
-    origin: originById[draft.picks.origin], archetype: archetypeById[draft.picks.archetype],
+    name: givenName ? recipe.name : 'Herói de ' + city.name, power, city, team, drive, drawback,
+    text: [situation, team.detail, drive.detail].join(' '), origin, archetype,
   };
 }
 
@@ -214,8 +257,24 @@ export function conceptToSheet(draft) {
     seed.humanTrait = 'contato-confiavel';
   }
   if (seed.origin === 'mitico') seed.mythicSource = 'Vínculo com a força que guarda o lugar onde o herói atua.';
-  if (seed.origin === 'clone') seed.cloneExtra = idea.power.id;
+  if (idea.power.id === 'treinamento-adicional') {
+    seed.powers.unshift({ id: uid(), key: 'artes-marciais', grade: 1 });
+  }
+  if (seed.origin === 'clone') {
+    if (idea.power.group === 'Superpoder') seed.cloneExtra = idea.power.id;
+    else seed.cloneKit = [seed.powers[0].key];
+  }
+  if (idea.power.id === 'equipamento-unico') {
+    seed.powers[0].embeddedPower = 'campo-de-forca';
+    seed.powers[0].equipmentKind = 'Apetrecho';
+    seed.powers[0].name = 'Dispositivo de proteção';
+    seed.powers[0].equipped = true;
+  }
+  if (idea.power.group === 'Artefato' && !inOriginKit(newSheet(seed), idea.power) && idea.power.id !== 'equipamento-unico') {
+    seed.traits = [{ id: uid(), key: 'portador' }];
+  }
   const sheet = newSheet(seed);
-  if (inOriginKit(sheet, idea.power) && !originBenefits(sheet).powers[idea.power.id]) sheet.freePower = idea.power.id;
+  const free = idea.power.id === 'treinamento-adicional' ? powerById['artes-marciais'] : idea.power;
+  if (inOriginKit(sheet, free) && !originBenefits(sheet).powers[free.id] && free.id !== 'equipamento-unico') sheet.freePower = free.id;
   return sheet;
 }

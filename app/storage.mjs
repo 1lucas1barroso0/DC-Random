@@ -31,17 +31,21 @@ function writeBrowserStorage(key, value) {
   }
 }
 
-export function loadWorkspace() {
-  let saved;
-  try { saved = JSON.parse(readBrowserStorage(KEY)); } catch { saved = null; }
+export function normalizeWorkspace(saved) {
   return {
     characters: Array.isArray(saved?.characters) ? saved.characters.map(normalizeSheet) : [],
     activeId: typeof saved?.activeId === 'string' ? saved.activeId : '',
     bookmarks: Array.isArray(saved?.bookmarks) ? saved.bookmarks.filter((value) => typeof value === 'string') : [],
-    history: Array.isArray(saved?.history) ? saved.history.slice(0, 30) : [],
+    history: Array.isArray(saved?.history) ? saved.history.filter((value) => typeof value === 'string').slice(0, 30) : [],
     randomScope: saved?.randomScope === 'all' ? 'all' : 'current',
     draft: saved?.draft && typeof saved.draft === 'object' ? saved.draft : {},
   };
+}
+
+export function loadWorkspace() {
+  let saved;
+  try { saved = JSON.parse(readBrowserStorage(KEY)); } catch { saved = null; }
+  return normalizeWorkspace(saved);
 }
 
 export const saveWorkspace = (workspace) => writeBrowserStorage(KEY, JSON.stringify(workspace));
@@ -59,8 +63,8 @@ export function parseBackup(text) {
   if (!raw || raw.format !== FORMAT || raw.version !== 1 || !Array.isArray(raw.characters) || !raw.characters.length) {
     throw new Error('Escolha um backup de fichas da Torre de Vigilância.');
   }
-  if (raw.characters.length > 150 || raw.characters.some((entry) => !entry || typeof entry.name !== 'string' || !entry.id)) {
-    throw new Error('O backup contém registros incompletos ou excede 150 fichas.');
+  if (raw.characters.some((entry) => !entry || typeof entry.name !== 'string' || !entry.id)) {
+    throw new Error('O backup contém registros incompletos.');
   }
   if (new Set(raw.characters.map((entry) => entry.id)).size !== raw.characters.length) {
     throw new Error('O backup contém identificadores duplicados.');
