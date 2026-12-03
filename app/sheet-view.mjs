@@ -325,7 +325,7 @@ function playView(sheet, stats) {
     button('Encerrar cena', 'end-scene', 'check', 'btn') +
     button('Recuperação do interlúdio', 'interlude', 'book', 'btn') + '</div>' +
     (recoveryHint ? '<p class="fine muted">' + recoveryHint + '</p>' : '') +
-    (sheet.scene.recoveryTurn ? '<p class="fine muted">Recuperar-se conta como um ataque para a penalidade de ataques múltiplos neste turno.</p>' : ''), 'target') +
+    (sheet.scene.recoveryTurn ? '<p class="fine muted">Cada Ação gasta para Recuperar-se entra na contagem da penalidade de ataques múltiplos neste Turno.</p>' : ''), 'target') +
     section('Condições e Status', 'Condições seguem a ordem da trilha. Os Status são marcados à medida que entram em jogo.',
       (sheet.extraConditions ? tracker('Caixas adicionais marcadas', 'extra', sheet.scene.extraMarked,
         sheet.scene.conditions.length ? 'Desmarque a trilha normal primeiro' : 'Cansado adicionais',

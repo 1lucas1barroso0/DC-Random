@@ -327,6 +327,7 @@ export function calculate(sheet) {
     const option = traitById[item.key];
     if (option?.expansion && !sheet.expansion) error('Ative Vanguard Bay para usar ' + option.name + '.');
     costs.traits += gifts.traits.has(item.key) ? 0 : item.pax ?? option?.pax ?? 4;
+    if (item.key === 'fama' && sheet.tier === 'D') error('Fama exige Tier C ou superior.');
     if (item.key === 'casca-grossa') rd += 2;
     if (!option && !item.name.trim()) warn('Complete o nome de um Traço.');
   }

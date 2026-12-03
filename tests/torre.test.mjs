@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasWorkspaceData, mergeWorkspace } from '../app/address-transfer.mjs';
 import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle, stages } from '../app/concept.mjs';
+import { crisisTable, rollCrisis } from '../app/crisis.mjs';
 import { categoryById, dcEntries, illustrationFor } from '../app/dc-data.mjs';
 import { origins, powers, tiers } from '../app/entropy-data.mjs';
 import { calculate, equipmentCost, newSheet, sheetIssues } from '../app/entropy.mjs';
@@ -17,6 +18,24 @@ test('a rejeição da cauda evita viés para um tamanho que não divide 2³²', 
   const cryptoProvider = { getRandomValues(buffer) { buffer[0] = samples.shift(); } };
   assert.equal(randomIndex(3, cryptoProvider), 1);
   assert.equal(samples.length, 0);
+});
+
+test('o d20 de crise usa 20 faces e descarta a cauda que introduziria viés', () => {
+  assert.equal(crisisTable.length, 20);
+  const values = [0xffffffff, 0xfffffff0, 0xffffffef];
+  const source = { getRandomValues(buffer) { buffer[0] = values.shift(); } };
+  assert.deepEqual(rollCrisis(source), [20]);
+  assert.equal(values.length, 0);
+  for (let sample = 0; sample < 20; sample++) {
+    assert.equal(randomIndex(20, { getRandomValues(buffer) { buffer[0] = sample; } }), sample);
+  }
+});
+
+test('Múltiplas Crises resolve todos os d20 e conserva resultados repetidos', () => {
+  const values = [3, 3, 19, 19, 0];
+  const source = { getRandomValues(buffer) { buffer[0] = values.shift(); } };
+  assert.deepEqual(rollCrisis(source), [4, 4, 20, 20, 1]);
+  assert.equal(values.length, 0);
 });
 
 test('a união tem registros únicos e todo recorte recebe as categorias que anuncia', () => {

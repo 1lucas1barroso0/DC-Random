@@ -131,7 +131,7 @@ export const traits = [
     'Apetrechos de Bolso', 'Influencer', 'Magia Falada', 'Motorista Fantástico', 'Poliglota', 'Voz da Multidão',
   ].map((name) => [name, 4]),
   ...[
-    'Arma Icônica', 'Base de Operações', 'Forma Alternativa', 'Iniciação Mágica', 'Mentor', 'Metalutador',
+    'Arma Icônica', 'Base de Operações', 'Fama', 'Forma Alternativa', 'Iniciação Mágica', 'Mentor', 'Metalutador',
     'Moral de Aço', 'Portador', 'Pet', 'Recursos Financeiros', 'Sidekick', 'Perene', 'Veículo Especial',
   ].map((name) => [name, 6]),
   ...['Bilionário', 'Destino Profetizado', 'Intelecto Brilhante', 'Força Interior', 'Imortal', 'Fortaleza Oculta',

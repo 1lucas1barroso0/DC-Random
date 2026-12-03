@@ -14,7 +14,8 @@ import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs 
 import { createBackup, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
 import { button, esc, external, icon } from './ui.mjs';
 import { footer, header, homeView, randomPool, randomView, roletasView, sourcesView } from './views.mjs';
-import { manualView } from './manual.mjs';
+import { crisisResult, manualView } from './manual.mjs';
+import { rollCrisis } from './crisis.mjs';
 import { drawWheel, rotationFor } from './wheel.mjs';
 
 const main = document.querySelector('#conteudo');
@@ -36,7 +37,7 @@ workspace.history = workspace.history.filter((id) => typeof id === 'string' && O
 workspace.bookmarks = workspace.bookmarks.filter((id) => Object.hasOwn(dcById, id));
 workspace.draft = normalizeDraft(workspace.draft);
 const random = { category: 'all', result: '', archive: 'recent' };
-const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null };
+const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null, crisis: [] };
 
 function route() {
   const path = location.pathname.replace(/\/$/, '') || '/';
@@ -72,7 +73,7 @@ function render() {
       const disclosure = main.querySelector('.status-options');
       if (disclosure) disclosure.open = true;
     }
-  } else if (path === '/manual') main.innerHTML = manualView();
+  } else if (path === '/manual') main.innerHTML = manualView(state.crisis);
   else if (path === '/fontes') main.innerHTML = sourcesView();
   else main.innerHTML = homeView(workspace);
   if (location.origin === legacyOrigin && hasWorkspaceData(workspace)) {
@@ -523,6 +524,16 @@ function showSheetStep(id) {
 }
 
 const actions = {
+  'roll-crisis': () => {
+    const output = main.querySelector('#crisis-result');
+    if (!output) return;
+    try {
+      state.crisis = rollCrisis();
+      output.innerHTML = crisisResult(state.crisis);
+    } catch {
+      toast('O navegador não disponibilizou a fonte aleatória. Faça a rolagem com um d20 na mesa.');
+    }
+  },
   'transfer-data': () => beginTransfer(workspace, toast),
   draw: makeDraw,
   category: ({ id }) => {
@@ -684,6 +695,11 @@ document.addEventListener('click', (event) => {
   const anchor = event.target.closest('a[href]');
   if (!anchor || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
   const href = anchor.getAttribute('href');
+  if (href === '#dado-de-crise' && route() === '/manual') {
+    const search = main.querySelector('#manual-find');
+    search.value = '';
+    findManual('');
+  }
   if (!href.startsWith('/') || href.startsWith('//') || !routes.has(new URL(anchor.href).pathname)) return;
   event.preventDefault();
   navigate(href);
@@ -724,8 +740,34 @@ function updateField(control, fullRender) {
   else if (control.dataset.field === 'limitName') main.querySelector('[data-field="limitType"]').value = currentSheet().limitType;
 }
 
+function findManual(query) {
+  const reader = main.querySelector('#manual-reader');
+  const lookup = main.querySelector('#manual-results');
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  const active = words.length > 0;
+  reader.hidden = active;
+  lookup.hidden = !active;
+  if (!active) return;
+
+  const records = [...reader.querySelectorAll('[data-manual-record]')];
+  const matches = records.filter((entry) => words.every((word) => queryMatches(entry.textContent, word)))
+    .sort((a, b) => Number(queryMatches(b.dataset.manualRecord, query)) - Number(queryMatches(a.dataset.manualRecord, query)));
+  lookup.querySelector('#manual-match-count').textContent = matches.length ?
+    matches.length + (matches.length === 1 ? ' resultado' : ' resultados') : 'Nenhum resultado.';
+  lookup.querySelector('#manual-matches').replaceChildren(...matches.map((entry) => {
+    const result = entry.cloneNode(true);
+    const details = result.querySelector('details');
+    if (details && words.some((word) => !queryMatches(entry.dataset.manualRecord, word))) details.open = true;
+    return result;
+  }));
+}
+
 document.addEventListener('input', (event) => {
   const control = event.target;
+  if (control.id === 'manual-find') {
+    findManual(control.value);
+    return;
+  }
   if (control.id === 'manual-query') {
     let count = 0;
     const query = control.value.trim();

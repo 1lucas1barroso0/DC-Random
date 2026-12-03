@@ -1,7 +1,11 @@
+import { crisisTable } from './crisis.mjs';
 import { links } from './dc-data.mjs';
 import { archetypes, attributes, conditions, equipment, knowledge, limitationTypes, origins, powers, tiers, traits } from './entropy-data.mjs';
+import { equipmentRules, knowledgeRules, powerEffects, traitRules } from './manual-catalog.mjs';
+import { powerFacts } from './manual-power-facts.mjs';
+import { manualRules } from './manual-rules.mjs';
 import { damageTypes, reachOptions, referenceForPower, statuses } from './rule-options.mjs';
-import { esc, external } from './ui.mjs';
+import { button, esc, external } from './ui.mjs';
 
 const chapter = (id, title, page, body) => '<section id="' + id + '" class="panel manual-chapter"><h2>' + title +
   '</h2>' + body + '<p class="manual-page">Livro básico · ' + page + '</p></section>';
@@ -13,7 +17,7 @@ const playing = chapter('jogar', 'Como jogar', 'pp. 33–44, 209–229', [
   sub('Exemplo', 'Você tenta desarmar um painel durante uma evacuação. O Editor pede Mente contra Tensão 15. Seu bônus é +3 e o dado cai em 12. Com 15, você desarma o painel.'),
   sub('Vantagem e Desvantagem', 'Role 2d20 e fique com o maior na Vantagem ou o menor na Desvantagem. Cancele as fontes opostas em pares. Cada fonte extra do lado que sobrar representa +2 ou −2. Quando uma regra se aplicar ao Dano, use o dado de Dano pertinente.'),
   sub('Página Dupla', 'Um Teste bem-sucedido com 20 natural ou que supere a Tensão por pelo menos 10 gera um sucesso crítico. Num ataque, role os dados de Dano duas vezes e some os resultados.'),
-  sub('Pontos de Roteiro', 'Use-os para as Reviravoltas permitidas, como melhorar uma jogada ou introduzir um recurso plausível. Combine a aplicação com o Editor. Suas Limitações também ajudam a trazer complicações para a história. Consulte os usos e custos nas pp. 40–42.'),
+  sub('Pontos de Roteiro', 'Gaste-os para mudar a situação na ficção. Por exemplo, Queridinho do Roteiro pode transformar uma falha em sucesso, e Introduzir um Fato acrescenta um detalhe plausível à Cena. <a href="#testes">Consulte as Reviravoltas</a>.'),
   sub('Combate', 'Organize a Iniciativa. Cada personagem tem um Turno na Rodada e normalmente começa seu Turno com 3 Ações. Você pode combinar movimento, ataques, Poderes e apoio. Um ataque soma Precisão e Bônus de Ataque ao resultado do dado e compara com a Defesa.'),
   list(['<b>Padrão, 1 Ação.</b> Faça o Teste de Ataque normal.',
     '<b>Concentrado, 2 Ações.</b> Faça o Teste com Vantagem.',
@@ -33,9 +37,31 @@ const editing = chapter('narrar', 'Como narrar', 'pp. 33–44, 209–229, 275–
   sub('Divida o espaço em zonas', 'Descreva as áreas que importam e o que divide uma da outra. Indique quem está Adjacente, Próximo, Afastado ou Distante. Mude a descrição quando uma zona alagar, pegar fogo ou perder cobertura.'),
   sub('Use o Relógio do Juízo Final', 'Em uma crise com várias etapas, nomeie a consequência que o grupo quer evitar. O livro sugere 2, 4, 6 ou 8 segmentos de acordo com a complexidade. Na ponte, “o vagão cai” pode ser um relógio de 4 segmentos. Mostre o avanço com sinais que os heróis possam perceber.'),
   sub('Dê função às Ameaças', 'Um Capanga pressiona o grupo de um jeito diferente de um Chefão, um Grupo ou uma Catástrofe. Use os Arquétipos de Ameaça e o Tier para escolher valores. Defina o objetivo da Ameaça e quando ela recua, muda de alvo ou pede ajuda.'),
-  sub('Pontos de Edição e Dado de Crise', 'Comece a Edição com um Ponto de Edição por jogador. Use os gastos previstos para mudar a situação na ficção. O Dado de Crise é um d20 com tabela própria para desastres e reviravoltas. Consulte a tabela antes de acionar a mecânica.'),
+  sub('Pontos de Edição', 'O Editor ganha Pontos de Edição com os gastos de Pontos de Roteiro dos Heróis. O total que pode acumular é igual ao número de jogadores. Se os Heróis ativarem uma crise com o gasto de Pontos de Roteiro, use o <a href="#dado-de-crise">Dado de Crise</a>.'),
   sub('Feche a missão', 'Compare o resultado com o objetivo declarado, dê espaço às consequências e decida se cabe um Interlúdio. Registre o que mudou, os PAX concedidos e os ganchos para outra Edição.'),
 ].join(''));
+
+export function crisisResult(rolls) {
+  if (!rolls.length) return '';
+  return '<ol class="crisis-outcomes" aria-label="Resultados do d20">' + rolls.map((face) => {
+    const [name, effect] = crisisTable[face - 1];
+    return '<li class="crisis-outcome"><span class="crisis-face">' + face + '</span><div><strong>' +
+      esc(name) + '</strong><p>' + esc(effect) + '</p></div></li>';
+  }).join('') + '</ol>';
+}
+
+function crisisView(rolls) {
+  return chapter('dado-de-crise', 'Dado de Crise', 'pp. 43–44 e 287', [
+    '<div data-manual-record="Dado de Crise"><p>No fim de uma Cena em que houve gasto de Pontos de Roteiro, role 1d6. Se sair um valor igual ou menor que o total de Pontos de Roteiro gastos na Edição, role o Dado de Crise.</p>' +
+    '<p>Depois que a crise é ativada, novos Pontos de Roteiro só podem ser usados na próxima Edição. Zere a contagem no início dela.</p></div>',
+    '<div class="crisis-controls">' + button('Rolar Dado de Crise', 'roll-crisis', 'shuffle', 'btn primary') +
+      '<span class="fine muted">d20 · 5% por face</span></div>',
+    '<div id="crisis-result" role="status" aria-atomic="true">' + crisisResult(rolls) + '</div>',
+    '<details class="crisis-table"><summary>Consultar os 20 efeitos</summary><ol>' +
+      crisisTable.map(([name, effect]) => '<li><article class="crisis-rule" data-manual-record="' + esc(name) + '"><strong>' +
+        esc(name) + '</strong> ' + esc(effect) + '</article></li>').join('') + '</ol></details>',
+  ].join(''));
+}
 
 const creation = chapter('criar', 'Criar um herói', 'pp. 47–71, 73–199', list([
   'Combine o Tier com o Editor.',
@@ -53,41 +79,72 @@ const tensionTable = '<div class="guide-table"><table><caption>Tensão por Tier<
     '<tr><th scope="row">' + name + '</th>' + values.map((value, index) =>
       '<td>' + value + (index === 4 ? ' + Atributo Base' : '') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
 
-const glossary = chapter('consulta', 'Consulta rápida', 'pp. 37–44, 49–50, 209–229', '<div class="guide-table"><table><caption>Valores iniciais por Tier</caption><thead><tr><th>Tier</th><th>PAX</th><th>DET</th><th>Defesa</th><th>Ataque</th><th>Dano</th><th>Grau</th></tr></thead><tbody>' +
+const threatTable = '<div class="guide-table"><table><caption>Valores iniciais das Ameaças</caption><thead><tr><th>Tier</th><th>DET</th><th>Defesa</th><th>Ataque</th><th>Dano</th></tr></thead><tbody>' +
+  Object.entries({ E: { determ: 5, defense: 12, attack: 0, die: '1d6' }, ...tiers }).map(([tier, info]) =>
+    '<tr><th scope="row">' + tier + '</th>' + [info.determ, info.defense, '+' + info.attack, info.die].map((value) => '<td>' + value + '</td>').join('') + '</tr>').join('') +
+  '</tbody></table></div>';
+
+const glossary = chapter('consulta', 'Consulta rápida', 'pp. 37–44, 49–50, 209–229 e 299', '<div class="guide-table"><table><caption>Valores iniciais dos Heróis</caption><thead><tr><th>Tier</th><th>PAX</th><th>DET</th><th>Defesa</th><th>Ataque</th><th>Dano</th><th>Grau</th></tr></thead><tbody>' +
   Object.entries(tiers).map(([tier, info]) => '<tr><th scope="row">' + tier + '</th>' +
     [info.pax, info.determ, info.defense, '+' + info.attack, info.die, info.grade ?? 'Ver Poder'].map((value) => '<td>' + value + '</td>').join('') + '</tr>').join('') +
-  '</tbody></table></div>' + tensionTable +
+  '</tbody></table></div>' + tensionTable + threatTable +
   sub('Atributos', attributes.join(', ') + '.') + sub('Alcances', reachOptions.join(', ') + '.') +
   sub('Tipos de Dano', damageTypes.join(', ') + '.') + sub('Condições', conditions.join(', ') + '.') +
   sub('Status', statuses.join(', ') + '. Consulte os efeitos nas pp. 216–217.') +
   sub('Limitações', limitationTypes.join(', ') + '.'));
 
-function entry(item, skillIndex) {
+function powerReference([rank, page, title], source) {
+  const [activation, cost] = source === 'Livro básico' ? powerFacts[page]?.[title] ?? [] : [];
+  const effect = source === 'Livro básico' ? powerEffects[page]?.[title] : '';
+  return '<strong>' + esc(title) + '</strong> <span class="fine muted">' +
+    esc([rank ? 'Grau ' + rank : '', 'p. ' + page].filter(Boolean).join(' · ')) + '</span>' +
+    (activation || cost ? '<p class="fine">' + esc([activation, cost].filter(Boolean).join(' · ')) + '</p>' : '') +
+    (effect ? '<p>' + esc(effect) + '</p>' : '');
+}
+
+function entry(item, group) {
+  const skillIndex = group === 'Poderes';
   const refs = skillIndex ? referenceForPower(item.id) : [];
-  return '<article class="manual-entry"><h4>' + esc(item.name) + '</h4><p>' +
-    esc([item.group, item.pax != null ? item.pax + (skillIndex ? ' PAX por Grau' : ' PAX') : '', item.page ? 'p. ' + item.page : '', item.source].filter(Boolean).join(' · ')) +
+  const [page, effect] = ({ Conhecimentos: knowledgeRules, Traços: traitRules, Equipamentos: equipmentRules })[group]?.[item.name] ?? [];
+  const source = item.source ?? (item.expansion ? 'Vanguard Bay' : 'Livro básico');
+  return '<article class="manual-entry" data-manual-record="' + esc(item.name) + '"><h4>' + esc(item.name) + '</h4><p>' +
+    esc([item.group, item.pax != null ? item.pax + (skillIndex ? ' PAX por Grau' : ' PAX') : '', page || item.page ? 'p. ' + (page ?? item.page) : '', source].filter(Boolean).join(' · ')) +
     '</p>' + (item.detail ? '<p>' + esc(item.detail) + '</p>' : '') +
+    (effect ? '<p>' + esc(effect) + '</p>' : '') +
+    (item.group === 'Apetrecho' ? '<p class="fine muted">1 Ação e 1 uso. Recupera os 3 usos no início da Edição.</p>' : '') +
     (item.limit ? '<p><b>Limitação</b> ' + esc(item.limit) + '</p>' : '') +
     (item.skills ? '<p>' + esc(item.skills.join(' · ')) + '</p>' : '') +
-    (refs.length ? '<details><summary>Habilidades e páginas</summary>' +
-      list(refs.map(([rank, page, title]) => esc((rank ? 'Grau ' + rank + ' · ' : '') + title + ' · p. ' + page))) + '</details>' : '') +
+    (refs.length ? '<details><summary>Habilidades por Grau</summary>' +
+      list(refs.map((ref) => powerReference(ref, source))) + '</details>' : '') +
     '</article>';
 }
 
-export function manualView() {
+function rulesReference() {
+  return manualRules.map(([id, title, records]) => '<section id="' + id + '" class="panel manual-chapter"><h2>' +
+    esc(title) + '</h2><div class="manual-reference-grid">' + records.map(([name, page, content]) =>
+      '<article class="manual-rule" data-manual-record="' + esc(name) + '"><h3>' + esc(name) + '</h3><p>' +
+      esc(content) + '</p><small>Livro básico · p. ' + esc(page) + '</small></article>').join('') + '</div></section>').join('');
+}
+
+export function manualView(crisisRolls = []) {
   const groups = [['Origens', origins], ['Arquétipos', archetypes], ['Poderes', powers],
     ['Conhecimentos', knowledge], ['Traços', traits], ['Equipamentos', equipment]];
   return '<div class="page-heading"><div><h1>Manual da Torre</h1><p>Justice League Unlimited RPG na mesa.</p></div></div>' +
-    '<nav class="manual-nav" aria-label="Seções do manual">' +
-    [['jogar','Como jogar'], ['narrar','Como narrar'], ['criar','Criar um herói'], ['consulta','Consulta rápida'],
-      ['catalogos','Catálogos']].map(([id, label]) => '<a class="btn" href="#' + id + '">' + label + '</a>').join('') + '</nav>' +
-    '<div class="manual-content">' + playing + editing + creation + glossary +
-    '<section id="catalogos" class="panel manual-chapter"><h2>Catálogos</h2><p>Consulte as opções e as páginas do livro durante a criação. As opções de Vanguard Bay vêm da prévia.</p>' +
+    '<div class="manual-lookup panel"><label class="field">Buscar no manual' +
+    '<input id="manual-find" type="search" placeholder="Ex. Bloquear, Imortal ou PAX" autocomplete="off"></label>' +
+    '<a class="btn" href="#dado-de-crise">Dado de Crise</a></div>' +
+    '<section id="manual-results" class="manual-results" aria-label="Resultados da busca" hidden>' +
+    '<p id="manual-match-count" role="status"></p><div id="manual-matches" class="manual-reference-grid"></div></section>' +
+    '<div id="manual-reader"><nav class="manual-nav" aria-label="Seções do manual">' +
+    [['jogar','Como jogar'], ['narrar','Como narrar'], ['dado-de-crise','Dado de Crise'], ['criar','Criar um herói'], ['consulta','Tabelas'],
+      ...manualRules.map(([id, title]) => [id, title]), ['catalogos','Catálogos']].map(([id, label]) => '<a class="btn" href="#' + id + '">' + label + '</a>').join('') + '</nav>' +
+    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls) + creation + glossary + rulesReference() +
+    '<section id="catalogos" class="panel manual-chapter"><h2>Catálogos</h2><p>Consulte os efeitos de Conhecimentos, Traços e Equipamentos. Em Poderes, abra a lista por Grau para ver as Habilidades, as páginas e os custos disponíveis. As opções de Vanguard Bay vêm da prévia.</p>' +
     '<label class="field manual-search">Buscar em todos os catálogos<input id="manual-query" type="search" placeholder="Nome ou grupo"></label>' +
     '<p id="manual-empty" hidden>Nenhum resultado.</p>' +
     groups.map(([name, items]) => '<details class="manual-group"><summary>' + name + '</summary><div class="manual-grid">' +
-      items.map((item) => entry(item, name === 'Poderes')).join('') + '</div></details>').join('') +
+      items.map((item) => entry(item, name)).join('') + '</div></details>').join('') +
     '</section><section class="panel manual-chapter"><h2>Material da editora</h2><div class="button-row">' +
     external(links.publisher, 'Livro básico em português', 'btn') + external(links.quickplay, 'Quickplay', 'btn') +
-    '</div></section></div>';
+    '</div></section></div></div>';
 }
