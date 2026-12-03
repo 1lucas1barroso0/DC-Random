@@ -21,10 +21,10 @@ const playing = chapter('jogar', 'Como jogar', 'pp. 33–44, 209–229', [
   sub('Combate', 'Organize a Iniciativa. Cada personagem tem um Turno na Rodada e normalmente começa seu Turno com 3 Ações. Você pode combinar movimento, ataques, Poderes e apoio. Um ataque soma Precisão e Bônus de Ataque ao resultado do dado e compara com a Defesa.'),
   list(['<b>Padrão, 1 Ação.</b> Faça o Teste de Ataque normal.',
     '<b>Concentrado, 2 Ações.</b> Faça o Teste com Vantagem.',
-    '<b>Total, 3 Ações.</b> Use 20 como resultado do d20 e some os modificadores. Confira a Defesa normalmente.',
+    '<b>Total, 3 Ações.</b> Use 20 como resultado do d20 e some os modificadores. Se empatar com a Defesa, acerta. Pela leitura específica da p. 219, a Página Dupla exige superar a Defesa.',
     '<b>Ataques múltiplos.</b> O segundo ataque do Turno recebe −5. O terceiro recebe −10. Habilidades específicas podem alterar esses valores.']),
   sub('Dano e Condições', 'Confira o dado de Dano, os modificadores e a Redução de Dano. Subtraia o dano efetivo da Determinação. Consulte as regras de Condições ao zerar a Determinação ou ao optar por aceitar uma Condição no lugar do dano. Cansado, Ferido e K.O. formam a trilha básica. Registre Status separadamente.'),
-  sub('Recuperar-se', 'Você pode usar de 1 a 3 Ações uma vez por Cena. Role um Dado de Dano do Tier por Ação gasta e recupere o total até seu máximo de Determinação. Para ataques múltiplos, conte as Ações de recuperação conforme a regra da p. 221.'),
+  sub('Recuperar-se', 'Você pode usar de 1 a 3 Ações uma vez por Cena. Role um Dado de Dano do Tier por Ação gasta e recupere o total até seu máximo de Determinação. Cada Ação de Recuperar-se conta para ataques múltiplos. Se usar 2 Ações para recuperar 2d6, seu próximo ataque já parte de −10.'),
   sub('Resgate e Interlúdio', 'Num resgate, diga quem precisa de ajuda e descreva a ação que pode salvá-lo. O Editor define o Atributo e a Tensão. No Interlúdio, trate feridas, procure aliados ou dê atenção à vida civil. A duração e a atividade mudam o que se recupera.'),
 ].join(''));
 
@@ -50,10 +50,25 @@ export function crisisResult(rolls) {
   }).join('') + '</ol>';
 }
 
-function crisisView(rolls) {
+function crisisView(rolls, edition) {
+  const latest = edition.log.find((item) => item.edition === edition.edition);
   return chapter('dado-de-crise', 'Dado de Crise', 'pp. 43–44 e 287', [
     '<div data-manual-record="Dado de Crise"><p>No fim de uma Cena em que houve gasto de Pontos de Roteiro, role 1d6. Se sair um valor igual ou menor que o total de Pontos de Roteiro gastos na Edição, role o Dado de Crise.</p>' +
     '<p>Depois que a crise é ativada, novos Pontos de Roteiro só podem ser usados na próxima Edição. Zere a contagem no início dela.</p></div>',
+    '<h3>Checagem de fim de Cena</h3><p>Edição ' + edition.edition + ' · ' + edition.total + ' pontos elegíveis gastos.</p>' +
+    (edition.locked ? '<p><strong>Crise ativa.</strong> O uso de Pontos de Roteiro fica suspenso até a próxima Edição.</p>' : '') +
+    '<div class="crisis-controls"><label class="field">Pontos elegíveis gastos nesta Cena' +
+    '<input type="number" id="crisis-spent" min="1" max="999" step="1" inputmode="numeric"' +
+    (edition.locked ? ' disabled' : '') + '></label>' +
+    button('Checar Crise', 'check-crisis', 'shuffle', 'btn primary', 'disabled') +
+    button('Iniciar próxima Edição', 'next-crisis-edition', 'history', 'btn') + '</div>' +
+    '<div role="status" aria-atomic="true">' + (latest ?
+      '<p>d6: ' + latest.d6 + ' · ' + (latest.rolls.length ? 'Crise ativada.' : 'Sem Crise.') + '</p>' + crisisResult(latest.rolls) : '') + '</div>' +
+    (edition.log.length ? '<details class="crisis-table"><summary>Histórico de checagens</summary><ol>' +
+      edition.log.map(({ edition: number, total, d6, rolls: faces }) => '<li>Edição ' + number + ' · ' + total +
+        ' pontos acumulados · d6: ' + d6 + (faces.length ? ' · ' + esc(faces.map((face) => crisisTable[face - 1][0]).join(' · ')) : ' · Sem Crise') +
+        '</li>').join('') + '</ol></details>' : '') +
+    '<h3>Rolagem direta</h3>',
     '<div class="crisis-controls">' + button('Rolar Dado de Crise', 'roll-crisis', 'shuffle', 'btn primary') +
       '<span class="fine muted">d20 · 5% por face</span></div>',
     '<div id="crisis-result" role="status" aria-atomic="true">' + crisisResult(rolls) + '</div>',
@@ -126,19 +141,22 @@ function rulesReference() {
       esc(content) + '</p><small>Livro básico · p. ' + esc(page) + '</small></article>').join('') + '</div></section>').join('');
 }
 
-export function manualView(crisisRolls = []) {
+export function manualView(crisisRolls, edition, master = null) {
   const groups = [['Origens', origins], ['Arquétipos', archetypes], ['Poderes', powers],
     ['Conhecimentos', knowledge], ['Traços', traits], ['Equipamentos', equipment]];
-  return '<div class="page-heading"><div><h1>Manual da Torre</h1><p>Justice League Unlimited RPG na mesa.</p></div></div>' +
+  return '<div class="page-heading"><div><h1>' + (master ? 'Manual mestre do JLU RPG' : 'Manual da Torre') +
+    '</h1><p>Livro Básico brasileiro · 336 páginas</p></div></div>' +
     '<div class="manual-lookup panel"><label class="field">Buscar no manual' +
     '<input id="manual-find" type="search" placeholder="Ex. Bloquear, Imortal ou PAX" autocomplete="off"></label>' +
-    '<a class="btn" href="#dado-de-crise">Dado de Crise</a></div>' +
+    '<a class="btn" href="' + (master ? '/manual' : '/manual?leitura=completa') + '">' +
+    (master ? 'Consulta rápida' : 'Ler manual completo') + '</a>' +
+    '<a class="btn" href="' + (master ? '/manual' : '') + '#dado-de-crise">Dado de Crise</a></div>' +
     '<section id="manual-results" class="manual-results" aria-label="Resultados da busca" hidden>' +
     '<p id="manual-match-count" role="status"></p><div id="manual-matches" class="manual-reference-grid"></div></section>' +
-    '<div id="manual-reader"><nav class="manual-nav" aria-label="Seções do manual">' +
+    '<div id="manual-reader">' + (master ? masterView(master) : '<nav class="manual-nav" aria-label="Seções do manual">' +
     [['jogar','Como jogar'], ['narrar','Como narrar'], ['dado-de-crise','Dado de Crise'], ['criar','Criar um herói'], ['consulta','Tabelas'],
       ...manualRules.map(([id, title]) => [id, title]), ['catalogos','Catálogos']].map(([id, label]) => '<a class="btn" href="#' + id + '">' + label + '</a>').join('') + '</nav>' +
-    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls) + creation + glossary + rulesReference() +
+    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls, edition) + creation + glossary + rulesReference() +
     '<section id="catalogos" class="panel manual-chapter"><h2>Catálogos</h2><p>Consulte os efeitos de Conhecimentos, Traços e Equipamentos. Em Poderes, abra a lista por Grau para ver as Habilidades, as páginas e os custos disponíveis. As opções de Vanguard Bay vêm da prévia.</p>' +
     '<label class="field manual-search">Buscar em todos os catálogos<input id="manual-query" type="search" placeholder="Nome ou grupo"></label>' +
     '<p id="manual-empty" hidden>Nenhum resultado.</p>' +
@@ -146,5 +164,13 @@ export function manualView(crisisRolls = []) {
       items.map((item) => entry(item, name)).join('') + '</div></details>').join('') +
     '</section><section class="panel manual-chapter"><h2>Material da editora</h2><div class="button-row">' +
     external(links.publisher, 'Livro básico em português', 'btn') + external(links.quickplay, 'Quickplay', 'btn') +
-    '</div></section></div></div>';
+    '</div></section></div>') + '</div>';
+}
+
+function masterView(master) {
+  return '<nav class="manual-nav" aria-label="Seções do manual mestre">' +
+    master.sections.filter(({ depth }) => depth === 2).map(({ id, title }) =>
+      '<a class="btn" href="#' + esc(id) + '">' + esc(title) + '</a>').join('') +
+    '<a class="btn" href="/assets/JLU_RPG_Manual_Mestre.md" download>Baixar Markdown</a></nav>' +
+    '<article class="panel manual-chapter manual-master">' + master.html + '</article>';
 }

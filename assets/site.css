@@ -594,6 +594,12 @@ p + p{margin-top:.48rem}
 .manual-chapter p,.manual-chapter li{line-height:1.55}
 .manual-chapter ul,.manual-chapter ol{padding-left:1.4rem;margin:.6rem 0}
 .manual-chapter li + li{margin-top:.32rem}
+.manual-master{max-width:970px;overflow-wrap:anywhere}
+.manual-master [id]{scroll-margin-top:1rem}
+.manual-master h2{margin-top:2rem}
+.manual-master h3,.manual-master h4{margin:1.2rem 0 .55rem}
+.manual-master p,.manual-master .guide-table{margin:.7rem 0}
+.manual-master a,.manual-results .manual-rule a{text-decoration:underline;text-underline-offset:.16em}
 .manual-page{color:var(--muted);margin-top:1rem;font-size:.87rem}
 .guide-table{overflow:auto}
 .guide-table table{width:100%;min-width:450px;border-collapse:collapse}
@@ -646,7 +652,7 @@ p + p{margin-top:.48rem}
   .top-inner .brand strong{font-size:1.18rem}
 }
 
-.crisis-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem;margin:1rem 0}
+.crisis-controls{display:flex;flex-wrap:wrap;align-items:end;gap:.7rem;margin:1rem 0}
 .manual-chapter .crisis-outcomes{list-style:none;display:grid;gap:.45rem;padding:0;margin:.6rem 0 1rem}
 .manual-chapter .crisis-outcome{display:flex;align-items:flex-start;gap:.7rem;background:#14243d;border:1px solid var(--line);border-radius:8px;padding:.65rem}
 .crisis-face{min-width:2rem;display:grid;place-items:center;color:var(--gold);font:800 1.6rem/1.15 var(--display)}

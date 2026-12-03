@@ -97,6 +97,7 @@ export function normalizeSheet(raw) {
       status: clean(tracked.status, 350),
       recovered: tracked.recovered === true,
       recoveryTurn: tracked.recoveryTurn === true,
+      recoveryActions: integer(tracked.recoveryActions, 0, 3),
       reputation: integer(tracked.reputation ?? 0, -3, 3),
       uses: Object.fromEntries(Object.entries(record(tracked.uses)).slice(0, 120).map(([id, count]) => [clean(id, 95), integer(count, 0, 3)])),
     },
@@ -217,6 +218,7 @@ export function calculate(sheet) {
   let rd = sheet.bonus.rd;
   let initiative = 10 + sheet.bonus.initiative;
   let attackBonus = sheet.bonus.attack;
+  let naturalWeaponBonus = 0;
   if (sheet.origin === 'kryptoniano') {
     activeAttrs.Potência += number;
     rd += number;
@@ -305,6 +307,11 @@ export function calculate(sheet) {
       if (item.limited && !item.note?.trim()) warn('Descreva a Limitação de ' + title + ' nas notas do Poder.');
     }
     if (item.key === 'superforca') activeAttrs.Potência += 2 * item.grade;
+    if (item.key === 'invulnerabilidade') {
+      defense += item.grade;
+      rd += item.grade;
+    }
+    if (item.key === 'presas-garras') naturalWeaponBonus = item.grade;
     if (item.key === 'resistencia-aprimorada') {
       activeAttrs.Resistência += 2;
       defense += item.grade;
@@ -361,14 +368,14 @@ export function calculate(sheet) {
   attackBonus += tier.attack + activeAttrs.Precisão;
   return {
     budget, spent, left, costs, attrs: activeAttrs, powerRows, gifts, warnings, errors, maxDeterm, currentDeterm,
-    defense, rd: Math.max(0, rd), initiative, attack: attackBonus, die: tier.die,
+    defense, rd: Math.max(0, rd), initiative, attack: attackBonus, die: tier.die, naturalWeaponBonus,
   };
 }
 
 export function sheetIssues(sheet, stats = calculate(sheet)) {
   const issues = [...stats.errors, ...stats.warnings.filter((warning) => warning !== 'Há um Grau gratuito do kit disponível.')];
   if (sheet.homebrew && !sheet.homebrewNote.trim()) issues.push('Registre as regras combinadas com o Editor na etapa Tier.');
-  if (sheet.limitName.trim() && !originById[sheet.origin]?.limit &&
+  if (sheet.limitName.trim() &&
       (!limitationTypes.includes(sheet.limitType) || !sheet.limitNote.trim())) {
     issues.push('Escolha o tipo da Limitação e explique quando ela se aplica.');
   }

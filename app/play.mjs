@@ -52,12 +52,14 @@ export function recoverDetermination(sheet, stats, actions, rolled) {
   sheet.scene.actions -= actions;
   sheet.scene.recovered = true;
   sheet.scene.recoveryTurn = true;
+  sheet.scene.recoveryActions = actions;
   return true;
 }
 
 export function newTurn(sheet) {
   sheet.scene.actions = actionsForTurn(sheet);
   sheet.scene.recoveryTurn = false;
+  sheet.scene.recoveryActions = 0;
 }
 
 export function finishScene(sheet) {
@@ -71,8 +73,8 @@ export function applyInterlude(sheet, stats, kind) {
   else if (kind === 'completo') markConditions(sheet, conditionCount(sheet) - 1);
   if (!sheet.scene.statuses.includes('Exausto')) {
     if (kind === 'interrompido') {
-      // Interlúdio interrompido recupera até metade da Determinação máxima.
-      sheet.scene.current = Math.max(stats.currentDeterm, Math.min(stats.maxDeterm, stats.currentDeterm + Math.floor(stats.maxDeterm / 2)));
+      const missingDeterm = Math.max(0, stats.maxDeterm - stats.currentDeterm);
+      sheet.scene.current = stats.currentDeterm + Math.floor(missingDeterm / 2);
     } else {
       sheet.scene.current = stats.currentDeterm <= stats.maxDeterm ? null : stats.currentDeterm;
     }

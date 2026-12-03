@@ -33,3 +33,30 @@ export function rollCrisis(cryptoProvider) {
   }
   return rolls;
 }
+
+export function normalizeCrisisEdition(saved) {
+  const edition = Number.isSafeInteger(saved?.edition) && saved.edition > 0 ? saved.edition : 1;
+  const log = Array.isArray(saved?.log) ? saved.log.filter((entry) =>
+    Number.isSafeInteger(entry?.edition) && entry.edition > 0 && entry.edition <= edition &&
+    Number.isSafeInteger(entry.total) && entry.total > 0 &&
+    Number.isInteger(entry.d6) && entry.d6 >= 1 && entry.d6 <= 6 &&
+    Array.isArray(entry.rolls) && entry.rolls.every((face) => Number.isInteger(face) && face >= 1 && face <= 20)
+  ).slice(0, 30) : [];
+  const latest = log.find((entry) => entry.edition === edition);
+  return { edition, total: latest?.total ?? 0, locked: Boolean(latest?.rolls.length), log };
+}
+
+export function checkCrisis(edition, spent, cryptoProvider) {
+  if (edition.locked || !Number.isInteger(spent) || spent < 1 || spent > 999) return edition;
+  const total = edition.total + spent;
+  const d6 = randomIndex(6, cryptoProvider) + 1;
+  const rolls = d6 <= total ? rollCrisis(cryptoProvider) : [];
+  return normalizeCrisisEdition({
+    edition: edition.edition,
+    log: [{ edition: edition.edition, total, d6, rolls }, ...edition.log],
+  });
+}
+
+export function nextCrisisEdition(edition) {
+  return normalizeCrisisEdition({ edition: edition.edition + 1, log: edition.log });
+}

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { publicRoutes } from '../app/site.mjs';
+import { masterManualJavaScript, masterManualModule, masterManualName, masterManualSource } from './compile-manual.mjs';
 
 const root = new URL('../', import.meta.url);
 const routes = new Set(publicRoutes);
@@ -11,6 +12,7 @@ const types = {
   '.json': 'application/json; charset=utf-8', '.webp': 'image/webp',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.md': 'text/markdown; charset=utf-8',
 };
 const configuredPort = process.env.DC_PREVIEW_PORT ?? process.env.PORT ?? '4173';
 const server = createServer(async (req, res) => {
@@ -21,7 +23,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   try {
-    const data = await readFile(new URL('.' + path, root));
+    const source = path === '/assets/' + masterManualName ? masterManualSource : new URL('.' + path, root);
+    const data = path === masterManualModule ? await masterManualJavaScript() : await readFile(source);
     res.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' });
     res.end(data);
   } catch {

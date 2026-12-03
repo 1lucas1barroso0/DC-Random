@@ -1,6 +1,8 @@
 import { normalizeSheet, uid } from './entropy.mjs';
+import { normalizeCrisisEdition } from './crisis.mjs';
 
 const KEY = 'torre-de-vigilancia.v1';
+const CRISIS_KEY = 'torre-de-vigilancia.crise.v1';
 export const FORMAT = 'torre-de-vigilancia-fichas';
 
 function getBrowserStorage() {
@@ -49,6 +51,14 @@ export function loadWorkspace() {
 }
 
 export const saveWorkspace = (workspace) => writeBrowserStorage(KEY, JSON.stringify(workspace));
+
+export function loadCrisisEdition() {
+  let saved;
+  try { saved = JSON.parse(readBrowserStorage(CRISIS_KEY)); } catch { saved = null; }
+  return normalizeCrisisEdition(saved);
+}
+
+export const saveCrisisEdition = (edition) => writeBrowserStorage(CRISIS_KEY, JSON.stringify(edition));
 
 export function createBackup(characters, now = new Date()) {
   return JSON.stringify({

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasWorkspaceData, mergeWorkspace } from '../app/address-transfer.mjs';
 import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle, stages } from '../app/concept.mjs';
-import { crisisTable, rollCrisis } from '../app/crisis.mjs';
+import { checkCrisis, crisisTable, nextCrisisEdition, normalizeCrisisEdition, rollCrisis } from '../app/crisis.mjs';
 import { categoryById, dcEntries, illustrationFor } from '../app/dc-data.mjs';
 import { origins, powers, tiers } from '../app/entropy-data.mjs';
 import { calculate, equipmentCost, newSheet, sheetIssues } from '../app/entropy.mjs';
@@ -12,6 +12,46 @@ import { choiceCount, choicesForPower, limitationExamples, missionTypes, referen
 import { printableSheet } from '../app/sheet-view.mjs';
 import { createBackup, normalizeWorkspace, parseBackup } from '../app/storage.mjs';
 import { randomPool } from '../app/views.mjs';
+import { masterManualJavaScript } from '../scripts/compile-manual.mjs';
+
+test('o manual mestre completo mantém os links internos e as referências de busca', async () => {
+  const source = await masterManualJavaScript();
+  const { masterManual } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  const ids = [...masterManual.html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const [, target] of masterManual.html.matchAll(/href="#([^"]+)"/g)) {
+    assert.ok(ids.includes(decodeURIComponent(target)), 'Link para #' + target);
+  }
+  assert.ok(masterManual.records.some(({ title, body }) => title === 'Grande Barda' && body.includes('247')));
+  assert.ok(masterManual.records.some(({ body }) => body.includes('Gigantificação')));
+  assert.ok(masterManual.records.every(({ id }) => ids.includes(id)));
+});
+
+test('a Crise acumula pontos elegíveis, bloqueia novas checagens e preserva o histórico', () => {
+  const samples = [5, 2, 3, 5, 8];
+  const crypto = { getRandomValues(buffer) { buffer[0] = samples.shift(); } };
+  let edition = normalizeCrisisEdition(null);
+  assert.equal(checkCrisis(edition, 0, crypto), edition);
+  edition = checkCrisis(edition, 1, crypto);
+  assert.deepEqual(edition.log[0], { edition: 1, total: 1, d6: 6, rolls: [] });
+  edition = checkCrisis(edition, 2, crypto);
+  assert.deepEqual(edition.log[0], { edition: 1, total: 3, d6: 3, rolls: [4, 6, 9] });
+  assert.equal(edition.locked, true);
+  assert.equal(checkCrisis(edition, 1, crypto), edition);
+  const next = nextCrisisEdition(normalizeCrisisEdition(JSON.parse(JSON.stringify(edition))));
+  assert.deepEqual(next, { edition: 2, total: 0, locked: false, log: edition.log });
+});
+
+test('Corpo de Aço soma Defesa e RD e Armas Naturais preservam o Ataque base', () => {
+  const stats = calculate(newSheet({ tier: 'C', attrs: { Precisão: 3 }, powers: [
+    { key: 'invulnerabilidade', grade: 2 },
+    { key: 'presas-garras', grade: 1 },
+  ] }));
+  assert.equal(stats.defense, 20);
+  assert.equal(stats.rd, 2);
+  assert.equal(stats.attack, 5);
+  assert.equal(stats.naturalWeaponBonus, 1);
+});
 
 test('a rejeição da cauda evita viés para um tamanho que não divide 2³²', () => {
   const samples = [0xffffffff, 10];
@@ -190,9 +230,11 @@ test('recuperação é limitada à Cena e usa o Dado de Dano e ações disponív
   assert.equal(sheet.scene.current, 9);
   assert.equal(sheet.scene.actions, 1);
   assert.ok(sheet.scene.recoveryTurn);
+  assert.equal(sheet.scene.recoveryActions, 2);
   newTurn(sheet);
   assert.equal(sheet.scene.actions, 3);
   assert.equal(sheet.scene.recoveryTurn, false);
+  assert.equal(sheet.scene.recoveryActions, 0);
   assert.deepEqual(recoverChoices(sheet, calculate(sheet)), []);
   finishScene(sheet);
   assert.deepEqual(recoverChoices(sheet, calculate(sheet)), [1, 2, 3]);
@@ -213,8 +255,9 @@ test('esgotamento, Caixas adicionais e interlúdios seguem a ordem de Condiçõe
   conditionAt(sheet, 'Ferido', true);
   assert.deepEqual(sheet.scene.conditions, ['Cansado', 'Ferido']);
   assert.equal(conditionCount(sheet), 4);
+  sheet.scene.current = 5;
   applyInterlude(sheet, calculate(sheet), 'interrompido');
-  assert.equal(sheet.scene.current, 6);
+  assert.equal(sheet.scene.current, 8);
   assert.equal(conditionCount(sheet), 4);
   applyInterlude(sheet, calculate(sheet), 'completo');
   assert.equal(calculate(sheet).currentDeterm, 12);

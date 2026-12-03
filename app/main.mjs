@@ -11,11 +11,12 @@ import {
   recoverChoices, recoverDetermination, setCurrentDetermination,
 } from './play.mjs';
 import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs } from './sheet-view.mjs';
-import { createBackup, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
+import { createBackup, loadCrisisEdition, loadWorkspace, parseBackup, saveCrisisEdition, saveWorkspace } from './storage.mjs';
 import { button, esc, external, icon } from './ui.mjs';
 import { footer, header, homeView, randomPool, randomView, roletasView, sourcesView } from './views.mjs';
 import { crisisResult, manualView } from './manual.mjs';
-import { rollCrisis } from './crisis.mjs';
+import { masterManual } from './master-manual.generated.mjs';
+import { checkCrisis, nextCrisisEdition, rollCrisis } from './crisis.mjs';
 import { drawWheel, rotationFor } from './wheel.mjs';
 
 const main = document.querySelector('#conteudo');
@@ -37,7 +38,7 @@ workspace.history = workspace.history.filter((id) => typeof id === 'string' && O
 workspace.bookmarks = workspace.bookmarks.filter((id) => Object.hasOwn(dcById, id));
 workspace.draft = normalizeDraft(workspace.draft);
 const random = { category: 'all', result: '', archive: 'recent' };
-const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null, crisis: [] };
+const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null, crisis: [], crisisEdition: loadCrisisEdition() };
 
 function route() {
   const path = location.pathname.replace(/\/$/, '') || '/';
@@ -73,7 +74,10 @@ function render() {
       const disclosure = main.querySelector('.status-options');
       if (disclosure) disclosure.open = true;
     }
-  } else if (path === '/manual') main.innerHTML = manualView(state.crisis);
+  } else if (path === '/manual') {
+    const full = new URLSearchParams(location.search).get('leitura') === 'completa';
+    main.innerHTML = manualView(state.crisis, state.crisisEdition, full ? masterManual : null);
+  }
   else if (path === '/fontes') main.innerHTML = sourcesView();
   else main.innerHTML = homeView(workspace);
   if (location.origin === legacyOrigin && hasWorkspaceData(workspace)) {
@@ -130,6 +134,14 @@ function cancelSpin() {
   state.busy = false;
 }
 
+function scrollToSection() {
+  try {
+    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+  } catch {
+    // Ignore malformed fragments in saved or external links.
+  }
+}
+
 function navigate(href, replace = false) {
   cancelSpin();
   if (dialog.open) dialog.close();
@@ -142,7 +154,7 @@ function navigate(href, replace = false) {
   render();
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
-  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  if (location.hash) scrollToSection();
 }
 
 function addSheet(sheet, replace = false) {
@@ -509,7 +521,7 @@ function openInterlude() {
   if (!sheet) return;
   openDialog('Recuperação do interlúdio', '<p class="fine muted">Registre como o interlúdio terminou. A recuperação de Determinação e Condições segue o livro básico, p. 228.</p><div class="dialog-options">' +
     '<div>' + button('Concluído', 'apply-interlude', 'check', 'btn primary', 'data-id="completo"') + '<p>Recupera a Determinação e desmarca uma Condição.</p></div>' +
-    '<div>' + button('Interrompido', 'apply-interlude', 'alert', 'btn', 'data-id="interrompido"') + '<p>Recupera até metade da Determinação máxima e mantém a trilha marcada.</p></div>' +
+    '<div>' + button('Interrompido', 'apply-interlude', 'alert', 'btn', 'data-id="interrompido"') + '<p>Recupera metade da Determinação que falta, arredondada para baixo, e mantém a trilha marcada.</p></div>' +
     '<div>' + button('Tratar suas feridas', 'apply-interlude', 'shield', 'btn', 'data-id="cura"') + '<p>Interlúdio completo dedicado à cura. Limpa toda a trilha.</p></div></div>');
 }
 
@@ -524,6 +536,27 @@ function showSheetStep(id) {
 }
 
 const actions = {
+  'check-crisis': () => {
+    const spent = main.querySelector('#crisis-spent');
+    if (!spent?.value || !spent.validity.valid) return;
+    try {
+      const updated = checkCrisis(state.crisisEdition, spent.valueAsNumber);
+      if (updated === state.crisisEdition) return;
+      state.crisisEdition = updated;
+      if (!saveCrisisEdition(updated)) toast('O navegador não conseguiu salvar a checagem.');
+      render();
+      const focus = updated.locked ? '[data-action="next-crisis-edition"]' : '#crisis-spent';
+      main.querySelector(focus)?.focus({ preventScroll: true });
+    } catch {
+      toast('Faça a checagem com um d6 na mesa. Se disparar uma Crise, role também o d20.');
+    }
+  },
+  'next-crisis-edition': () => {
+    state.crisisEdition = nextCrisisEdition(state.crisisEdition);
+    if (!saveCrisisEdition(state.crisisEdition)) toast('O navegador não conseguiu salvar a nova Edição.');
+    render();
+    main.querySelector('#crisis-spent')?.focus({ preventScroll: true });
+  },
   'roll-crisis': () => {
     const output = main.querySelector('#crisis-result');
     if (!output) return;
@@ -749,23 +782,51 @@ function findManual(query) {
   lookup.hidden = !active;
   if (!active) return;
 
-  const records = [...reader.querySelectorAll('[data-manual-record]')];
-  const matches = records.filter((entry) => words.every((word) => queryMatches(entry.textContent, word)))
-    .sort((a, b) => Number(queryMatches(b.dataset.manualRecord, query)) - Number(queryMatches(a.dataset.manualRecord, query)));
+  const matches = [];
+  const quickTitles = new Set();
+  function add(title, text, content) {
+    if (!words.every((word) => queryMatches(text, word))) return false;
+    const score = queryMatches(title, query) ? 2 : Number(words.every((word) => queryMatches(title, word)));
+    matches.push({ score, content });
+    return true;
+  }
+  for (const entry of reader.querySelectorAll('[data-manual-record]')) {
+    const title = entry.dataset.manualRecord;
+    const matched = add(title, entry.textContent, () => {
+      const result = entry.cloneNode(true);
+      const details = result.querySelector('details');
+      if (details && words.some((word) => !queryMatches(title, word))) details.open = true;
+      return result;
+    });
+    if (matched) quickTitles.add(slug(title));
+  }
+  for (const { title, body, id } of masterManual.records) {
+    if (quickTitles.has(slug(title))) continue;
+    add(title, title + ' ' + body, () => {
+      const result = document.createElement('article');
+      result.className = 'manual-rule';
+      result.innerHTML = '<h3>' + esc(title) + '</h3><p>' +
+        esc(body.length > 370 ? body.slice(0, 367).trimEnd() + '…' : body) +
+        '</p><a href="/manual?leitura=completa#' + encodeURIComponent(id) + '">Ver no manual mestre</a>';
+      return result;
+    });
+  }
+  matches.sort((a, b) => b.score - a.score);
+  const shown = matches.slice(0, 40);
   lookup.querySelector('#manual-match-count').textContent = matches.length ?
-    matches.length + (matches.length === 1 ? ' resultado' : ' resultados') : 'Nenhum resultado.';
-  lookup.querySelector('#manual-matches').replaceChildren(...matches.map((entry) => {
-    const result = entry.cloneNode(true);
-    const details = result.querySelector('details');
-    if (details && words.some((word) => !queryMatches(entry.dataset.manualRecord, word))) details.open = true;
-    return result;
-  }));
+    matches.length + (matches.length === 1 ? ' resultado' : ' resultados') +
+      (shown.length < matches.length ? ' · refine a busca para ver outros trechos' : '') : 'Nenhum resultado.';
+  lookup.querySelector('#manual-matches').replaceChildren(...shown.map(({ content }) => content()));
 }
 
 document.addEventListener('input', (event) => {
   const control = event.target;
   if (control.id === 'manual-find') {
     findManual(control.value);
+    return;
+  }
+  if (control.id === 'crisis-spent') {
+    main.querySelector('[data-action="check-crisis"]').disabled = !control.value || !control.validity.valid;
     return;
   }
   if (control.id === 'manual-query') {
@@ -837,7 +898,11 @@ document.addEventListener('change', (event) => {
   }
 });
 
-window.addEventListener('popstate', () => { cancelSpin(); render(); });
+window.addEventListener('popstate', () => {
+  cancelSpin();
+  render();
+  if (location.hash) scrollToSection();
+});
 window.addEventListener('afterprint', () => { printArea.replaceChildren(); });
 main.addEventListener('error', (event) => {
   const image = event.target;
@@ -866,6 +931,6 @@ if (location.origin === legacyOrigin && !hasWorkspaceData(workspace)) {
   if (route() === '/fichas' && new URLSearchParams(location.search).has('novo')) addSheet(newSheet(), true);
   else {
     render();
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    if (location.hash) scrollToSection();
   }
 }

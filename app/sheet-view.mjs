@@ -316,6 +316,7 @@ function playView(sheet, stats) {
   else if (!choices.length) recoveryHint = 'Recuperar-se exige pelo menos uma Ação disponível.';
   const automatic = stats.currentDeterm === 0 && !sheet.scene.statuses.includes('Vulnerável');
   const active = [...sheet.scene.statuses, ...(automatic ? ['Vulnerável'] : [])];
+  const recoveryPenalty = sheet.scene.recoveryActions * 5;
   return section('Painel de mesa', 'Registre os recursos do turno e as mudanças de cena.', '<div class="track-grid">' +
     tracker('Determinação atual', 'current', stats.currentDeterm, 'Máximo da ficha · ' + stats.maxDeterm) +
     tracker('Pontos de Roteiro', 'points', sheet.scene.points, 'Registro da Edição', 0, 999) +
@@ -325,7 +326,9 @@ function playView(sheet, stats) {
     button('Encerrar cena', 'end-scene', 'check', 'btn') +
     button('Recuperação do interlúdio', 'interlude', 'book', 'btn') + '</div>' +
     (recoveryHint ? '<p class="fine muted">' + recoveryHint + '</p>' : '') +
-    (sheet.scene.recoveryTurn ? '<p class="fine muted">Cada Ação gasta para Recuperar-se entra na contagem da penalidade de ataques múltiplos neste Turno.</p>' : ''), 'target') +
+    (recoveryPenalty ? '<p class="fine muted">Recuperar-se acrescentou −' + recoveryPenalty +
+      ' à penalidade dos ataques restantes neste Turno.</p>' :
+      sheet.scene.recoveryTurn ? '<p class="fine muted">Conte uma penalidade de −5 por Ação gasta em Recuperar-se neste Turno.</p>' : ''), 'target') +
     section('Condições e Status', 'Condições seguem a ordem da trilha. Os Status são marcados à medida que entram em jogo.',
       (sheet.extraConditions ? tracker('Caixas adicionais marcadas', 'extra', sheet.scene.extraMarked,
         sheet.scene.conditions.length ? 'Desmarque a trilha normal primeiro' : 'Cansado adicionais',
@@ -343,6 +346,8 @@ function playView(sheet, stats) {
       gadgets.map((item) => tracker(equipmentById[item.key].name, 'use:' + item.id, sheet.scene.uses[item.id] ?? 3, 'Usos restantes', 0, 3)).join('') +
       '</div>' + button('Repor apetrechos', 'refill', 'history', 'btn', gadgets.some((item) => (sheet.scene.uses[item.id] ?? 3) < 3) ? '' : 'disabled'), 'gem') : '') +
     section('Ataques e anotações', '', statStrip(stats) +
+      (stats.naturalWeaponBonus ? '<p class="fine">Armas Naturais · Ataque desarmado ' +
+        sign(stats.attack + stats.naturalWeaponBonus) + ' antes de outros ajustes. Você pode rerrolar cada 1 nos dados de Dano das armas naturais e deve manter o novo resultado.</p>' : '') +
       (sheet.attacks.length ? '<ul class="attack-list">' + sheet.attacks.map((item) => '<li><b>' + esc(item.name || 'Ataque') +
         '</b><span>' + [sign(stats.attack + item.attack), item.damage, item.damageType, item.reach].filter(Boolean).map(esc).join(' · ') + '</span></li>').join('') + '</ul>' : '') +
       textarea('Anotações', 'notes', sheet.notes, 'rows="6"'), 'book');
@@ -447,7 +452,9 @@ export function printableSheet(sheet, stats = calculate(sheet)) {
         [item.weaponType, equipmentById[item.material]?.name, item.expandedReach ? 'Alcance Afastado' : '', item.equipped ? 'Em uso' : '',
           spec?.group === 'Apetrecho' ? (sheet.scene.uses[item.id] ?? 3) + ' usos restantes' : '', item.note].filter(Boolean).join(' · '));
     }).join('')) +
-    block('Ataques', sheet.attacks.map((item) => detail((item.name || 'Ataque') + ' · ' + [sign(stats.attack + item.attack), item.damage, item.damageType, item.reach].filter(Boolean).join(' · '), item.note)).join('')) +
+    block('Ataques', (stats.naturalWeaponBonus ? detail('Armas Naturais', 'Ataque desarmado ' + sign(stats.attack + stats.naturalWeaponBonus) +
+      ' antes de outros ajustes. Rerrole 1 nos dados de Dano das armas naturais e mantenha o novo resultado.') : '') +
+      sheet.attacks.map((item) => detail((item.name || 'Ataque') + ' · ' + [sign(stats.attack + item.attack), item.damage, item.damageType, item.reach].filter(Boolean).join(' · '), item.note)).join('')) +
     block('Limitações', (origin?.limit ? detail('Da Origem', origin.limit) : '') + (archetype ? detail('Do Arquétipo', archetype.limit) : '') +
       (sheet.limitName ? detail([sheet.limitName, sheet.limitType].filter(Boolean).join(' · '), sheet.limitNote) : '')) +
     block('História e anotações', [row('Motivação', sheet.mission), row('Tipo de missão', missionTypes.find((item) => item.id === sheet.missionType)?.name), row('Conceito', sheet.concept), row('História', sheet.history), row('Aparência', sheet.appearance), row('Anotações', sheet.notes)].join('')) +
