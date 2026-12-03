@@ -8,7 +8,7 @@ const areas = [
   { name: 'DC Random', icon: 'shuffle', path: '/random', theme: 'blue', image: 'random', action: 'Sortear referências',
     body: 'Encontre personagens, lugares, relíquias e histórias nas fontes da DC.' },
   { name: 'DC Roletas', icon: 'wheel', path: '/roletas', theme: 'gold', image: 'roletas', action: 'Girar roletas',
-    body: 'Sorteie a origem, os poderes e os vínculos do seu herói.' },
+    body: 'Sorteie opções do RPG e do universo DC para montar a ficha.' },
   { name: 'Fichas de Herói', icon: 'sheet', path: '/fichas', theme: 'mint', image: 'fichas', action: 'Abrir fichas',
     body: 'Crie e acompanhe seus heróis de Justice League Unlimited RPG.' },
 ];
@@ -147,7 +147,7 @@ export function roletasView(draft) {
     icon('wheel') + (locked ? 'Fixada' : 'Girar') + '</button></div><div class="wheel-result"><div aria-live="polite">' +
     (selected ? '<span>Resultado</span><strong>' + esc(selected.name) + '</strong>' : choices.length ?
       '<p class="muted">Gire ou escolha uma opção da lista.</p>' : '<p class="muted">Mude uma escolha anterior ou desafixe uma roleta para abrir novas combinações.</p>') +
-    '</div>' + (selected && !idea ? button('Próxima roleta', 'next-stage', null, 'btn compact') : '') + '</div></section>' +
+    '</div><p id="wheel-label-note" class="fine muted" hidden>Veja os nomes e as chances em Ver opções.</p>' + (selected && !idea ? button('Próxima roleta', 'next-stage', null, 'btn compact') : '') + '</div></section>' +
     '<section class="panel concept-panel"><div class="row-heading"><h2>Seu personagem</h2></div><div class="stage-list">' +
     stages.map((item) => {
       const fixed = draft.locks.includes(item.id);
@@ -159,7 +159,6 @@ export function roletasView(draft) {
         '" aria-label="' + (fixed ? 'Desafixar ' : 'Fixar ') + item.name + '" aria-pressed="' + fixed + '" data-action="lock" data-id="' + item.id + '"' +
         (value ? '' : ' disabled') + '>' + icon(fixed ? 'lock' : 'unlock') + '</button></div>';
     }).join('') + '</div>' +
-    (idea ? '<div class="concept-preview"><h3>Antes de levar para a ficha</h3><p>' + esc(idea.drawback.detail) + '</p></div>' : '') +
     '<div class="button-row">' + button('Levar para ficha', 'concept-sheet', 'sheet', 'btn primary', idea ? '' : 'disabled') +
     (started ? button('Limpar escolhas', 'reset-concept', 'x', 'btn subtle') : '') + '</div></section></div>';
 }

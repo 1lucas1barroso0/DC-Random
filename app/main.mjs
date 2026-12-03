@@ -12,7 +12,7 @@ import {
 } from './play.mjs';
 import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs } from './sheet-view.mjs';
 import { createBackup, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
-import { button, esc, icon } from './ui.mjs';
+import { button, esc, external, icon } from './ui.mjs';
 import { footer, header, homeView, randomPool, randomView, roletasView, sourcesView } from './views.mjs';
 import { manualView } from './manual.mjs';
 import { drawWheel, rotationFor } from './wheel.mjs';
@@ -50,6 +50,7 @@ function currentSheet() {
 
 function render() {
   const path = route();
+  wheelObserver?.disconnect();
   const showStatuses = main.querySelector('.status-options')?.open;
   document.title = titles[path];
   document.querySelector('link[rel="canonical"]').href = canonicalUrl(path);
@@ -62,6 +63,7 @@ function render() {
   else if (path === '/roletas') {
     main.innerHTML = roletasView(workspace.draft);
     redrawWheel();
+    wheelObserver?.observe(main.querySelector('.wheel-wrap'));
   } else if (path === '/fichas') {
     const sheet = currentSheet();
     main.innerHTML = sheet ? sheetView(sheet, state.tab) : archiveView(workspace);
@@ -82,14 +84,22 @@ function render() {
   }
 }
 
+const wheelObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  if (!state.busy) redrawWheel();
+}) : null;
+
+function paintWheel(canvas, choices, rotation) {
+  const labeled = drawWheel(canvas, choices, rotation);
+  main.querySelector('#wheel-label-note').hidden = labeled || !choices.length;
+}
+
 function redrawWheel() {
   const canvas = document.querySelector('#wheel');
   if (!canvas) return;
   const draft = workspace.draft;
   const choices = available(draft, draft.active);
   const index = choices.findIndex((item) => item.key === draft.picks[draft.active]);
-  drawWheel(canvas, choices);
-  canvas.style.transform = 'rotate(' + rotationFor(choices, index) + 'deg)';
+  paintWheel(canvas, choices, rotationFor(choices, index));
 }
 
 function saveLabel() {
@@ -276,15 +286,16 @@ function spin(all) {
   if (all) choices = available(next, stage);
   const canvas = document.querySelector('#wheel');
   const index = choices.findIndex((item) => item.key === next.picks[stage]);
-  if (!canvas || index < 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!canvas || index < 0 || (all && draft.locks.includes(stage)) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     finishSpin(next, all);
     return;
   }
-  if (all) drawWheel(canvas, choices);
+  const from = rotationFor(choices, choices.findIndex((item) => item.key === draft.picks[stage]));
+  if (all) paintWheel(canvas, choices, from);
   state.busy = true;
   main.querySelectorAll('button, input, select').forEach((control) => { control.disabled = true; });
   canvas.style.transition = 'transform 1.05s cubic-bezier(.1,.67,.11,1)';
-  canvas.style.transform = 'rotate(' + (360 * 5 + rotationFor(choices, index)) + 'deg)';
+  canvas.style.transform = 'rotate(' + (360 * 5 + rotationFor(choices, index) - from) + 'deg)';
   state.animation = window.setTimeout(() => {
     state.busy = false;
     state.animation = null;
@@ -310,11 +321,16 @@ function wheelOptionRows(draft, query) {
   const fixed = draft.locks.includes(draft.active);
   const total = choices.reduce((sum, option) => sum + weight(option), 0);
   const chance = (option) => (100 * weight(option) / total).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
-  const listed = choices.filter((item) => queryMatches(item.name + ' ' + (item.group ?? '') + ' ' + (item.theme ?? ''), query));
-  return listed.map((item) => '<button class="catalog-row" type="button" data-action="pick-option" data-id="' + esc(item.key) + '"' +
-    (fixed ? ' disabled' : '') + '><span><strong>' + esc(item.name) + '</strong>' +
-    (item.group ? '<small>' + esc([item.group, item.detail, item.page ? 'p. ' + item.page : ''].filter(Boolean).join(' · ')) + '</small>' : '') +
-    '</span><span>' + chance(item) + '</span></button>').join('') || '<p class="fine muted empty-line">Nenhuma opção encontrada.</p>';
+  const listed = choices.filter((item) => queryMatches([item.name, item.group, item.sourceName, ...(item.types ?? [])].filter(Boolean).join(' '), query));
+  return listed.map((item) => {
+    const meta = [item.group, item.detail, ...(item.types ?? [])].filter(Boolean);
+    const citation = item.sourceName + (item.page ? ', p. ' + item.page : '');
+    return '<div class="wheel-option"><button class="catalog-row" type="button" data-action="pick-option" data-id="' + esc(item.key) + '"' +
+      (fixed ? ' disabled' : '') + '><span><strong>' + esc(item.name) + '</strong>' +
+      (meta.length ? '<small>' + esc(meta.join(' · ')) + '</small>' : '') +
+      '</span><span>' + chance(item) + '</span></button>' +
+      external(item.sourceUrl, citation, 'wheel-citation inline-link') + '</div>';
+  }).join('') || '<p class="fine muted empty-line">Nenhuma opção encontrada.</p>';
 }
 
 function wheelOptions() {
@@ -323,7 +339,7 @@ function wheelOptions() {
   const choices = available(draft, stage.id);
   const fixed = draft.locks.includes(stage.id);
   openDialog('Opções · ' + stage.name, choices.length ? '<p class="fine muted">' +
-    (fixed ? 'Desafixe esta roleta para mudar a escolha.' : 'As porcentagens valem para a roleta atual. O kit da Origem e os vínculos com as escolhas anteriores podem aumentar as chances.') + '</p>' +
+    (fixed ? 'Desafixe esta roleta para mudar a escolha.' : 'As porcentagens são da roleta da Torre. O kit da Origem e as escolhas já feitas podem mudar os pesos.') + '</p>' +
     '<label class="field">Buscar opção<input id="wheel-query" type="search" autofocus placeholder="Nome ou grupo"></label>' +
     '<div id="wheel-results" class="catalog-list">' + wheelOptionRows(draft, '') + '</div>' :
     '<p>Mude uma escolha anterior ou desafixe uma opção para abrir novas combinações.</p>');

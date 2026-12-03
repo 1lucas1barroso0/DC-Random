@@ -5,7 +5,7 @@ import {
 } from './entropy-data.mjs';
 import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, maxPowerGrade, quotePower, sheetIssues, sign } from './entropy.mjs';
 import {
-  additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, limitationExamples, martialPowers,
+  additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, limitationExamples, martialPowers, missionTypes,
   reachOptions, referenceForPower, statuses, uniqueEquipmentKinds, uniqueEquipmentPowers, weaponTypes,
 } from './rule-options.mjs';
 import { actionsForTurn, recoverChoices } from './play.mjs';
@@ -99,6 +99,7 @@ function identityView(sheet) {
       select('Tipo da Limitação', 'limitType', limitationTypes, sheet.limitType, 'Definir com o Editor') + '</div>' +
       textarea('Como a Limitação se manifesta', 'limitNote', sheet.limitNote, 'rows="2"') +
       input('Motivação', 'mission', sheet.mission) +
+      select('Tipo de missão', 'missionType', missionTypes, sheet.missionType, 'Opcional') +
       textarea('Conceito', 'concept', sheet.concept, 'rows="3"') +
       textarea('História', 'history', sheet.history, 'rows="4"') +
       textarea('Aparência', 'appearance', sheet.appearance, 'rows="2"') +
@@ -449,7 +450,7 @@ export function printableSheet(sheet, stats = calculate(sheet)) {
     block('Ataques', sheet.attacks.map((item) => detail((item.name || 'Ataque') + ' · ' + [sign(stats.attack + item.attack), item.damage, item.damageType, item.reach].filter(Boolean).join(' · '), item.note)).join('')) +
     block('Limitações', (origin?.limit ? detail('Da Origem', origin.limit) : '') + (archetype ? detail('Do Arquétipo', archetype.limit) : '') +
       (sheet.limitName ? detail([sheet.limitName, sheet.limitType].filter(Boolean).join(' · '), sheet.limitNote) : '')) +
-    block('História e anotações', [row('Motivação', sheet.mission), row('Conceito', sheet.concept), row('História', sheet.history), row('Aparência', sheet.appearance), row('Anotações', sheet.notes)].join('')) +
+    block('História e anotações', [row('Motivação', sheet.mission), row('Tipo de missão', missionTypes.find((item) => item.id === sheet.missionType)?.name), row('Conceito', sheet.concept), row('História', sheet.history), row('Aparência', sheet.appearance), row('Anotações', sheet.notes)].join('')) +
     '<footer>Ficha independente para o sistema Entropia · Torre de Vigilância</footer></article>';
 }
 

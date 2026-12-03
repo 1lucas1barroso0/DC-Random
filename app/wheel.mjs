@@ -44,50 +44,63 @@ function labelLines(label) {
   return best.lines;
 }
 
-export function drawWheel(canvas, items) {
+function positionLabel(ctx, segment, radius, hub, minFont) {
+  const lines = labelLines(segment.name);
+  const slope = Math.tan(Math.min(segment.span / 2, Math.PI / 2));
+  const limit = radius - 15;
+  for (let font = 34; font >= minFont; font--) {
+    ctx.font = '800 ' + font + 'px "Barlow Condensed", sans-serif';
+    const lineHeight = font + 2;
+    const height = lineHeight * lines.length / 2 + 5;
+    const inner = Math.max(hub, height / slope);
+    if (inner >= limit || height >= limit) continue;
+    const outer = Math.sqrt(limit * limit - height * height);
+    const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
+    if (width + 8 <= outer - inner) return { lines, font, lineHeight, distance: (inner + outer) / 2 };
+  }
+  return null;
+}
+
+export function drawWheel(canvas, items, rotation = 0) {
   const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
   const size = canvas.width;
   const radius = size / 2 - 14;
-  ctx.clearRect(0, 0, size, size);
+  const segments = proportions(items);
   const colors = wheelColors(items.length);
+  const minFont = Math.ceil(size * 10 / (canvas.clientWidth || size));
+  const labels = segments.length > 18 ? [] :
+    segments.map((segment) => positionLabel(ctx, segment, radius, size * .125 + 10, minFont));
+  const showLabels = segments.length > 0 && labels.length === segments.length && labels.every(Boolean);
+  ctx.clearRect(0, 0, size, size);
   ctx.save();
   ctx.translate(size / 2, size / 2);
-  proportions(items).forEach((item, index) => {
-    const from = item.start - Math.PI / 2;
-    const to = from + item.span;
+  segments.forEach((item, index) => {
+    const from = item.start - Math.PI / 2 + rotation * Math.PI / 180;
     const [bg, fg] = colors[index];
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, radius, from, to);
+    ctx.arc(0, 0, radius, from, from + item.span);
     ctx.closePath();
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = '#0e1930';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = items.length > 35 ? 1 : 3;
     ctx.stroke();
+    if (!showLabels) return;
 
-    const lines = labelLines(item.name);
-    const wedge = 2 * Math.sin(Math.min(Math.PI / 2, item.span / 2)) * (radius - 30);
-    let fontSize = Math.min(35, wedge / (lines.length === 2 ? 2.45 : 1.5));
-    if (fontSize < 18) return;
-    const theta = (from + to) / 2;
-    const outer = radius - 36;
-    const left = Math.cos(theta) < 0;
+    const { lines, font, lineHeight, distance } = labels[index];
+    const theta = from + item.span / 2;
     ctx.save();
-    ctx.rotate(theta + (left ? Math.PI : 0));
-    ctx.textAlign = left ? 'left' : 'right';
-    ctx.translate(left ? -outer : outer, 0);
+    ctx.clip();
+    ctx.translate(Math.cos(theta) * distance, Math.sin(theta) * distance);
+    ctx.rotate(theta + (Math.cos(theta) < 0 ? Math.PI : 0));
+    ctx.font = '800 ' + font + 'px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const maxWidth = radius * .62;
-    ctx.font = '800 ' + fontSize + 'px "Barlow Condensed", sans-serif';
-    const measure = Math.max(...lines.map((line) => ctx.measureText(line).width));
-    if (measure > maxWidth) {
-      fontSize *= maxWidth / measure;
-      ctx.font = '800 ' + fontSize + 'px "Barlow Condensed", sans-serif';
-    }
     ctx.fillStyle = fg;
     for (const [position, line] of lines.entries()) {
-      ctx.fillText(line, 0, (position - (lines.length - 1) / 2) * (fontSize + 2), maxWidth);
+      ctx.fillText(line, 0, (position - (lines.length - 1) / 2) * lineHeight);
     }
     ctx.restore();
   });
@@ -102,4 +115,5 @@ export function drawWheel(canvas, items) {
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.restore();
+  return showLabels;
 }

@@ -3,7 +3,7 @@ import {
   originById, powerById, tierNumber, tiers, traitById,
 } from './entropy-data.mjs';
 import {
-  additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, embeddedPowerById, martialPowers, statuses,
+  additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, embeddedPowerById, martialPowers, missionTypes, statuses,
   uniqueEquipmentKinds, weaponTypes,
 } from './rule-options.mjs';
 
@@ -76,6 +76,7 @@ export function normalizeSheet(raw) {
     identity: value.identity === 'Pública' ? 'Pública' : 'Secreta',
     expansion: value.expansion === true,
     homebrew: value.homebrew === true,
+    missionType: missionTypes.find((item) => item.id === value.missionType)?.id ?? '',
     favorite: value.favorite === true,
     earned: integer(value.earned),
     determinationPax: integer(value.determinationPax),

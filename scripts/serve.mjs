@@ -10,7 +10,7 @@ const types = {
   '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.webp': 'image/webp',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
+  '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 const configuredPort = process.env.DC_PREVIEW_PORT ?? process.env.PORT ?? '4173';
 const server = createServer(async (req, res) => {

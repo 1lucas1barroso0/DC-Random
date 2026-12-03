@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasWorkspaceData, mergeWorkspace } from '../app/address-transfer.mjs';
-import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle } from '../app/concept.mjs';
+import { available, compatibleDraft, conceptToSheet, currentConcept, normalizeDraft, settle, stages } from '../app/concept.mjs';
 import { categoryById, dcEntries, illustrationFor } from '../app/dc-data.mjs';
 import { origins, powers, tiers } from '../app/entropy-data.mjs';
 import { calculate, equipmentCost, newSheet, sheetIssues } from '../app/entropy.mjs';
 import { applyInterlude, conditionAt, conditionCount, finishScene, newTurn, recoverChoices, recoverDetermination, setCurrentDetermination } from '../app/play.mjs';
 import { randomIndex } from '../app/randomness.mjs';
-import { choiceCount, choicesForPower, referenceForPower, statuses, uniqueEquipmentPowers } from '../app/rule-options.mjs';
+import { choiceCount, choicesForPower, limitationExamples, missionTypes, referenceForPower, statuses, uniqueEquipmentPowers } from '../app/rule-options.mjs';
 import { printableSheet } from '../app/sheet-view.mjs';
 import { createBackup, normalizeWorkspace, parseBackup } from '../app/storage.mjs';
 import { randomPool } from '../app/views.mjs';
@@ -256,4 +256,25 @@ test('cada resultado do DC Random tem uma ilustração com fonte', () => {
     const picture = illustrationFor(entry);
     assert.ok(picture?.src && picture?.href && picture?.label, entry.id);
   }
+});
+
+test('opções das roletas têm fonte e rascunhos antigos deixam de sugerir conteúdo inventado', () => {
+  const draft = normalizeDraft({ active: 'drive', picks: { origin: 'metahumano', team: 'comunidade', drive: 'casa', limit: 'excesso' },
+    locks: ['origin', 'team', 'drive', 'limit'] });
+  assert.equal(draft.active, 'job');
+  assert.deepEqual(draft.picks, { origin: 'metahumano' });
+  assert.deepEqual(draft.locks, ['origin']);
+  for (const stage of stages) {
+    const options = available(draft, stage.id);
+    assert.ok(options.length > 0);
+    for (const item of options) {
+      assert.ok(item.sourceName && new URL(item.sourceUrl).protocol === 'https:', item.name);
+    }
+  }
+  assert.deepEqual(new Set(available(draft, 'job').map(({ name }) => name)), new Set(missionTypes.map(({ name }) => name)));
+  assert.deepEqual(new Set(available(draft, 'limit').map(({ name }) => name)), new Set(limitationExamples.map(({ name }) => name)));
+  assert.ok(!available(draft, 'team').some(({ name }) => /Contato com|Watchmen|Rede comunitária/.test(name)));
+  const saved = conceptToSheet(settle(draft));
+  assert.ok(missionTypes.some(({ id }) => id === saved.missionType));
+  assert.equal(saved.mission, '');
 });

@@ -14,6 +14,11 @@ export const uniqueEquipmentPowers = powers.filter((power) => !['Artefato', 'Mag
   !['forca-de-aceleracao', 'treinamento-adicional'].includes(power.id));
 export const embeddedPowerById = Object.fromEntries(uniqueEquipmentPowers.map((item) => [item.id, item]));
 
+export const missionTypes = [
+  ['Resgate', 295], ['Escolta', 295], ['Controle de Danos', 295], ['Proteção de Local', 296],
+  ['Neutralização', 296], ['Infiltração', 296], ['Diplomacia', 296],
+].map(([name, page]) => ({ id: slug(name), name, page }));
+
 export const limitationExamples = [
   ['Elemento', 'Vulnerabilidade', 'Anulação'], ['Som', 'Vulnerabilidade', 'Fraqueza'],
   ['Cor', 'Vulnerabilidade'], ['Código de Conduta', 'Fraqueza'], ['Conectividade', 'Anulação'],
