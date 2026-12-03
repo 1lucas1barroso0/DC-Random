@@ -6,6 +6,7 @@ import { powerFacts } from './manual-power-facts.mjs';
 import { manualRules } from './manual-rules.mjs';
 import { damageTypes, reachOptions, referenceForPower, statuses } from './rule-options.mjs';
 import { button, esc, external } from './ui.mjs';
+import { editorView } from './editor-view.mjs';
 
 const chapter = (id, title, page, body) => '<section id="' + id + '" class="panel manual-chapter"><h2>' + title +
   '</h2>' + body + '<p class="manual-page">Livro básico · ' + page + '</p></section>';
@@ -57,10 +58,12 @@ function crisisView(rolls, edition) {
     '<p>Depois que a crise é ativada, novos Pontos de Roteiro só podem ser usados na próxima Edição. Zere a contagem no início dela.</p></div>',
     '<h3>Checagem de fim de Cena</h3><p>Edição ' + edition.edition + ' · ' + edition.total + ' pontos elegíveis gastos.</p>' +
     (edition.locked ? '<p><strong>Crise ativa.</strong> O uso de Pontos de Roteiro fica suspenso até a próxima Edição.</p>' : '') +
-    '<div class="crisis-controls"><label class="field">Pontos elegíveis gastos nesta Cena' +
-    '<input type="number" id="crisis-spent" min="1" max="999" step="1" inputmode="numeric"' +
+    (edition.pending ? '<p>' + edition.pending + ' ponto(s) desta Cena vieram das fichas.</p>' : '') +
+    '<div class="crisis-controls"><label class="field">' +
+    (edition.pending ? 'Pontos adicionais desta Cena' : 'Pontos elegíveis gastos nesta Cena') +
+    '<input type="number" id="crisis-spent" min="0" max="999" step="1" inputmode="numeric"' +
     (edition.locked ? ' disabled' : '') + '></label>' +
-    button('Checar Crise', 'check-crisis', 'shuffle', 'btn primary', 'disabled') +
+    button('Checar Crise', 'check-crisis', 'shuffle', 'btn primary', edition.pending && !edition.locked ? '' : 'disabled') +
     button('Iniciar próxima Edição', 'next-crisis-edition', 'history', 'btn') + '</div>' +
     '<div role="status" aria-atomic="true">' + (latest ?
       '<p>d6: ' + latest.d6 + ' · ' + (latest.rolls.length ? 'Crise ativada.' : 'Sem Crise.') + '</p>' + crisisResult(latest.rolls) : '') + '</div>' +
@@ -141,7 +144,7 @@ function rulesReference() {
       esc(content) + '</p><small>Livro básico · p. ' + esc(page) + '</small></article>').join('') + '</div></section>').join('');
 }
 
-export function manualView(crisisRolls, edition, master = null) {
+export function manualView(crisisRolls, edition, master = null, scenes = []) {
   const groups = [['Origens', origins], ['Arquétipos', archetypes], ['Poderes', powers],
     ['Conhecimentos', knowledge], ['Traços', traits], ['Equipamentos', equipment]];
   return '<div class="page-heading"><div><h1>' + (master ? 'Manual mestre do JLU RPG' : 'Manual da Torre') +
@@ -150,13 +153,14 @@ export function manualView(crisisRolls, edition, master = null) {
     '<input id="manual-find" type="search" placeholder="Ex. Bloquear, Imortal ou PAX" autocomplete="off"></label>' +
     '<a class="btn" href="' + (master ? '/manual' : '/manual?leitura=completa') + '">' +
     (master ? 'Consulta rápida' : 'Ler manual completo') + '</a>' +
-    '<a class="btn" href="' + (master ? '/manual' : '') + '#dado-de-crise">Dado de Crise</a></div>' +
+    '<a class="btn" href="' + (master ? '/manual' : '') + '#dado-de-crise">Dado de Crise</a>' +
+    '<a class="btn" href="' + (master ? '/manual' : '') + '#mesa-do-editor">Mesa do Editor</a></div>' +
     '<section id="manual-results" class="manual-results" aria-label="Resultados da busca" hidden>' +
     '<p id="manual-match-count" role="status"></p><div id="manual-matches" class="manual-reference-grid"></div></section>' +
     '<div id="manual-reader">' + (master ? masterView(master) : '<nav class="manual-nav" aria-label="Seções do manual">' +
     [['jogar','Como jogar'], ['narrar','Como narrar'], ['dado-de-crise','Dado de Crise'], ['criar','Criar um herói'], ['consulta','Tabelas'],
       ...manualRules.map(([id, title]) => [id, title]), ['catalogos','Catálogos']].map(([id, label]) => '<a class="btn" href="#' + id + '">' + label + '</a>').join('') + '</nav>' +
-    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls, edition) + creation + glossary + rulesReference() +
+    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls, edition) + editorView(scenes) + creation + glossary + rulesReference() +
     '<section id="catalogos" class="panel manual-chapter"><h2>Catálogos</h2><p>Consulte os efeitos de Conhecimentos, Traços e Equipamentos. Em Poderes, abra a lista por Grau para ver as Habilidades, as páginas e os custos disponíveis. As opções de Vanguard Bay vêm da prévia.</p>' +
     '<label class="field manual-search">Buscar em todos os catálogos<input id="manual-query" type="search" placeholder="Nome ou grupo"></label>' +
     '<p id="manual-empty" hidden>Nenhum resultado.</p>' +

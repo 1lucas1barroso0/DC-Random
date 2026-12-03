@@ -39,7 +39,7 @@ test('a Crise acumula pontos elegíveis, bloqueia novas checagens e preserva o h
   assert.equal(edition.locked, true);
   assert.equal(checkCrisis(edition, 1, crypto), edition);
   const next = nextCrisisEdition(normalizeCrisisEdition(JSON.parse(JSON.stringify(edition))));
-  assert.deepEqual(next, { edition: 2, total: 0, locked: false, log: edition.log });
+  assert.deepEqual(next, { edition: 2, total: 0, locked: false, pending: 0, log: edition.log });
 });
 
 test('Corpo de Aço soma Defesa e RD e Armas Naturais preservam o Ataque base', () => {

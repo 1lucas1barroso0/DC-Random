@@ -3,15 +3,19 @@ import { canonicalUrl, legacyOrigin, publicRoutes, siteName } from './site.mjs';
 import { categoryById, dcById } from './dc-data.mjs';
 import { available, compatibleDraft, conceptToSheet, normalizeDraft, settle, stages } from './concept.mjs';
 import { conditions, equipmentById, powerById, slug } from './entropy-data.mjs';
-import { archetypeSlots, blockedByOrigin, calculate, equipmentCost, inOriginKit, integer, newSheet, normalizeSheet, quotePower, sheetIssues, sign, uid } from './entropy.mjs';
+import { archetypeSlots, blockedByOrigin, calculate, inOriginKit, integer, newSheet, normalizeSheet, quotePower, quoteResource, sheetIssues, sign, uid } from './entropy.mjs';
 import { pick, randomIndex, weight, weightedChoice } from './randomness.mjs';
 import { limitationExamples, referenceForPower, statuses } from './rule-options.mjs';
 import {
-  actionsForTurn, applyInterlude, conditionAt, damageDieSize, finishScene, markConditions, newTurn,
+  actionsForTurn, applyInterlude, conditionAt, damageDieSize, finishScene, markConditions,
   recoverChoices, recoverDetermination, setCurrentDetermination,
 } from './play.mjs';
+import { beginCombatRound, beginCombatTurn, boostInitiative, combatValues, receiveDamage, recordAction, recordPlay, rollAttack, rollAttribute, useAlmost } from './combat.mjs';
+import { hasTrait, obtainGadget, startSheetEdition, useCombatAbility, useGadget } from './combat-abilities.mjs';
+import { combatDialog, gadgetDialog } from './combat-view.mjs';
+import { normalizeEditorScene, resolveEditorScene } from './editor-scenes.mjs';
 import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs } from './sheet-view.mjs';
-import { createBackup, loadCrisisEdition, loadWorkspace, parseBackup, saveCrisisEdition, saveWorkspace } from './storage.mjs';
+import { createBackup, loadCrisisEdition, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
 import { button, esc, external, icon } from './ui.mjs';
 import { footer, header, homeView, randomPool, randomView, roletasView, sourcesView } from './views.mjs';
 import { crisisResult, manualView } from './manual.mjs';
@@ -38,7 +42,8 @@ workspace.history = workspace.history.filter((id) => typeof id === 'string' && O
 workspace.bookmarks = workspace.bookmarks.filter((id) => Object.hasOwn(dcById, id));
 workspace.draft = normalizeDraft(workspace.draft);
 const random = { category: 'all', result: '', archive: 'recent' };
-const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null, crisis: [], crisisEdition: loadCrisisEdition() };
+const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null, crisis: [] };
+workspace.crisisEdition ??= loadCrisisEdition();
 
 function route() {
   const path = location.pathname.replace(/\/$/, '') || '/';
@@ -68,7 +73,7 @@ function render() {
     wheelObserver?.observe(main.querySelector('.wheel-wrap'));
   } else if (path === '/fichas') {
     const sheet = currentSheet();
-    main.innerHTML = sheet ? sheetView(sheet, state.tab) : archiveView(workspace);
+    main.innerHTML = sheet ? sheetView(sheet, state.tab, workspace.crisisEdition.locked) : archiveView(workspace);
     if (sheet && !state.saved) saveLabel();
     if (showStatuses && sheet) {
       const disclosure = main.querySelector('.status-options');
@@ -76,7 +81,7 @@ function render() {
     }
   } else if (path === '/manual') {
     const full = new URLSearchParams(location.search).get('leitura') === 'completa';
-    main.innerHTML = manualView(state.crisis, state.crisisEdition, full ? masterManual : null);
+    main.innerHTML = manualView(state.crisis, workspace.crisisEdition, full ? masterManual : null, workspace.editorScenes);
   }
   else if (path === '/fontes') main.innerHTML = sourcesView();
   else main.innerHTML = homeView(workspace);
@@ -214,15 +219,13 @@ function updateInline(sheet) {
     const [type, id] = label.dataset.rowValue.split(':');
     const row = (type === 'powers' ? stats.powerRows : sheet[type]).find((item) => item.id === id);
     if (!row) continue;
-    const option = collections[type].index[row.key];
     if (type === 'powers') {
       const price = quotePower(sheet, row, stats.gifts.powers);
       label.textContent = (price == null ? 'Definir custo' : price + ' PAX') + ' · Grau ' + row.grade;
     } else if (type === 'attacks') {
       label.textContent = [sign(stats.attack + row.attack), row.damage].filter(Boolean).join(' · ');
     } else {
-      const gifts = stats.gifts[type];
-      label.textContent = (gifts?.has(row.key) ? 0 : row.pax ?? (type === 'equipment' ? equipmentCost(row) : option?.pax ?? 4)) + ' PAX';
+      label.textContent = quoteResource(sheet, type, row, stats.gifts) + ' PAX';
     }
   }
 }
@@ -475,7 +478,10 @@ function stepTracker(data) {
       setCurrentDetermination(sheet, stats.currentDeterm, integer(stats.currentDeterm + delta, 0, 100000));
     } else if (key === 'extra') markConditions(sheet, integer(sheet.scene.extraMarked + delta, 0, sheet.extraConditions));
     else if (key === 'reputation') sheet.scene.reputation = integer(sheet.scene.reputation + delta, -3, 3);
-    else if (key === 'actions' || key === 'points') sheet.scene[key] = integer(sheet.scene[key] + delta, 0, key === 'actions' ? actionsForTurn(sheet) : 999);
+    else if (key === 'actions' || key === 'points') {
+      sheet.scene[key] = integer(sheet.scene[key] + delta, 0, key === 'actions' ? actionsForTurn(sheet) : 999);
+      if (key === 'actions' && delta < 0) sheet.scene.actionTaken = true;
+    }
   });
   main.querySelector('[data-key="' + CSS.escape(key) + '"][data-delta="' + delta + '"]')?.focus({ preventScroll: true });
 }
@@ -535,15 +541,115 @@ function showSheetStep(id) {
   picker?.focus({ preventScroll: true });
 }
 
+function applyPlay(change) {
+  const sheet = currentSheet();
+  if (!sheet || state.tab !== 'play' || sheetIssues(sheet).length) return false;
+  const next = structuredClone(sheet);
+  const stats = combatValues(next);
+  if (change(next, stats) === false) return false;
+  updateSheet((saved) => { saved.scene = next.scene; });
+  return true;
+}
+
+const combatTitles = {
+  attack: 'Rolar Ataque', damage: 'Receber Dano', test: 'Rolar Teste', pocket: 'Obter Apetrecho',
+  plot: 'Gastar Ponto de Roteiro', edition: 'Iniciar Edição nesta ficha', action: 'Registrar Ação', initiative: 'Aumentar Iniciativa',
+};
+const reviravoltas = ['Queridinho do Roteiro', 'Armadura de Roteiro', 'Reescrever o Roteiro', 'Aumento de Poder', 'Introduzir um Fato'];
+
+function openCombatDialog({ id }) {
+  const sheet = currentSheet();
+  if (!sheet || !Object.hasOwn(combatTitles, id)) return;
+  let fields;
+  if (id === 'pocket') fields = gadgetDialog(sheet);
+  else if (id === 'edition') fields = '<p>Zera os Pontos de Roteiro desta ficha e repõe os Apetrechos e as habilidades por Edição.</p>';
+  else if (id === 'plot') fields = '<label class="field">Reviravolta<select name="id">' +
+    reviravoltas.map((name) => '<option>' + name + '</option>').join('') + '</select></label>' +
+    '<label class="checkbox"><input name="eligible" type="checkbox" checked> Conta para a Crise</label>' +
+    '<p class="fine muted">Resolva o efeito com o Editor. A checagem fica disponível no Dado de Crise quando a Cena terminar.</p>';
+  else fields = combatDialog(id, sheet, calculate(sheet));
+  openDialog(combatTitles[id], '<form id="combat-form" data-kind="' + id + '">' + fields +
+    '<div class="button-row"><button type="submit" class="btn primary">Confirmar</button></div></form>');
+}
+
+const combatOperations = {
+  attack: (sheet, stats, data) => rollAttack(sheet, stats, {
+    id: data.get('id'), actions: Number(data.get('actions')), target: Number(data.get('target')),
+    edge: Number(data.get('edge')), modifier: Number(data.get('modifier')), reroll: data.has('reroll'),
+    powerful: data.has('powerful'), penaltyStep: Number(data.get('penalty')),
+  }),
+  test: (sheet, stats, data) => rollAttribute(sheet, stats, {
+    attribute: data.get('attribute'), target: Number(data.get('target')), edge: Number(data.get('edge')),
+    modifier: Number(data.get('modifier')), opposed: data.has('opposed'), actions: Number(data.get('actions')),
+  }),
+  damage: (sheet, stats, data) => receiveDamage(sheet, stats, {
+    raw: Number(data.get('raw')), rd: Number(data.get('rd')), critical: data.has('critical'),
+    condition: data.has('condition'), isAttack: data.has('isAttack'),
+  }),
+  pocket: (sheet, stats, data) => obtainGadget(sheet, stats, data.get('id')),
+  action: (sheet, stats, data) => recordAction(sheet, stats, {
+    label: data.get('label')?.trim(), actions: Number(data.get('actions')), det: Number(data.get('det')),
+    attack: data.has('attack'), reaction: data.has('reaction'), power: data.has('power'),
+  }),
+  initiative: (sheet, stats, data) => boostInitiative(sheet, stats, Number(data.get('det'))),
+  edition: startSheetEdition,
+  plot: (sheet, stats, data) => {
+    const { crisisEdition } = workspace;
+    const name = data.get('id');
+    if (!sheet.scene.points || crisisEdition.locked || !reviravoltas.includes(name)) return false;
+    sheet.scene.points--;
+    if (data.has('eligible')) crisisEdition.pending++;
+    recordPlay(sheet, name + ' · 1 Ponto de Roteiro' + (data.has('eligible') ? ' · conta para a Crise' : ' · isento de Crise'));
+    return true;
+  },
+};
+
+document.addEventListener('submit', (event) => {
+  const form = event.target;
+  const formId = form.getAttribute('id');
+  if (formId === 'editor-scene-form') {
+    event.preventDefault();
+    const data = new FormData(form);
+    const scene = normalizeEditorScene({
+      title: data.get('title'), consequence: data.get('consequence'), size: data.get('size'), integrity: data.get('integrity'),
+      catastrophe: data.get('kind') === 'catastrophe', target: data.get('target'), disaster: data.get('disaster'),
+      impact: data.get('impact'), collateral: data.has('collateral'),
+    });
+    if (!scene.title || !scene.consequence) return;
+    workspace.editorScenes.unshift(scene);
+    if (!persist()) toast('O navegador não conseguiu salvar a Cena.');
+    render();
+    return;
+  }
+  if (formId !== 'combat-form') return;
+  event.preventDefault();
+  const operation = combatOperations[form.dataset.kind];
+  if (!operation || !form.reportValidity()) return;
+  const data = new FormData(form);
+  try {
+    if (applyPlay((sheet, stats) => operation(sheet, stats, data))) dialog.close();
+    else toast('Confira as Ações, a Determinação e os usos disponíveis.');
+  } catch {
+    toast('A operação não pôde ser concluída. Confira o histórico antes de repetir.');
+  }
+});
+
 const actions = {
+  'editor-scene': ({ id, value }) => {
+    const index = workspace.editorScenes.findIndex((scene) => scene.id === id);
+    if (index < 0) return;
+    workspace.editorScenes[index] = resolveEditorScene(workspace.editorScenes[index], value);
+    if (!persist()) toast('O navegador não conseguiu salvar a Cena.');
+    render();
+  },
   'check-crisis': () => {
     const spent = main.querySelector('#crisis-spent');
-    if (!spent?.value || !spent.validity.valid) return;
+    if (!spent?.validity.valid) return;
     try {
-      const updated = checkCrisis(state.crisisEdition, spent.valueAsNumber);
-      if (updated === state.crisisEdition) return;
-      state.crisisEdition = updated;
-      if (!saveCrisisEdition(updated)) toast('O navegador não conseguiu salvar a checagem.');
+      const updated = checkCrisis(workspace.crisisEdition, Number(spent.value));
+      if (updated === workspace.crisisEdition) return;
+      workspace.crisisEdition = updated;
+      if (!persist()) toast('O navegador não conseguiu salvar a checagem.');
       render();
       const focus = updated.locked ? '[data-action="next-crisis-edition"]' : '#crisis-spent';
       main.querySelector(focus)?.focus({ preventScroll: true });
@@ -552,8 +658,8 @@ const actions = {
     }
   },
   'next-crisis-edition': () => {
-    state.crisisEdition = nextCrisisEdition(state.crisisEdition);
-    if (!saveCrisisEdition(state.crisisEdition)) toast('O navegador não conseguiu salvar a nova Edição.');
+    workspace.crisisEdition = nextCrisisEdition(workspace.crisisEdition);
+    if (!persist()) toast('O navegador não conseguiu salvar a nova Edição.');
     render();
     main.querySelector('#crisis-spent')?.focus({ preventScroll: true });
   },
@@ -684,7 +790,16 @@ const actions = {
     window.print();
   },
   track: stepTracker,
-  turn: () => updateSheet(newTurn),
+  turn: () => applyPlay((sheet) => beginCombatTurn(sheet)),
+  'combat-dialog': openCombatDialog,
+  'combat-round': () => applyPlay(beginCombatRound),
+  'combat-ability': ({ id }) => applyPlay((sheet, stats) => useCombatAbility(sheet, stats, id)),
+  'combat-gadget': ({ id }) => applyPlay((sheet, stats) => useGadget(sheet, stats, id)),
+  'combat-almost': () => applyPlay(useAlmost),
+  'combat-immortal': () => applyPlay((sheet) => {
+    if (!sheet.scene.immortalOffered || !sheet.scene.conditions.includes('K.O.')) return false;
+    sheet.scene.immortalPending = true;
+  }),
   recover: openRecovery,
   'roll-recovery': () => {
     const form = recoveryForm();
@@ -709,7 +824,6 @@ const actions = {
     updateSheet((sheet) => applyInterlude(sheet, calculate(sheet), id));
     toast('Interlúdio registrado.');
   },
-  refill: () => updateSheet((sheet) => { sheet.scene.uses = {}; }),
 };
 
 document.addEventListener('click', (event) => {
@@ -728,7 +842,7 @@ document.addEventListener('click', (event) => {
   const anchor = event.target.closest('a[href]');
   if (!anchor || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
   const href = anchor.getAttribute('href');
-  if (href === '#dado-de-crise' && route() === '/manual') {
+  if (['#dado-de-crise', '#mesa-do-editor'].includes(href) && route() === '/manual') {
     const search = main.querySelector('#manual-find');
     search.value = '';
     findManual('');
@@ -826,7 +940,8 @@ document.addEventListener('input', (event) => {
     return;
   }
   if (control.id === 'crisis-spent') {
-    main.querySelector('[data-action="check-crisis"]').disabled = !control.value || !control.validity.valid;
+    main.querySelector('[data-action="check-crisis"]').disabled =
+      !control.validity.valid || Number(control.value) + workspace.crisisEdition.pending === 0;
     return;
   }
   if (control.id === 'manual-query') {
@@ -862,6 +977,12 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const control = event.target;
+  if (control.name === 'kind' && control.form?.id === 'editor-scene-form') {
+    const catastrophe = control.value === 'catastrophe';
+    main.querySelector('#catastrophe-fields').hidden = !catastrophe;
+    main.querySelector('#rescue-collateral').hidden = catastrophe;
+    return;
+  }
   if (control.id === 'sheet-step') showSheetStep(control.value);
   else if (control.id === 'recovery-cost') {
     dialog.querySelector('#recovery-total').value = '';
@@ -887,6 +1008,18 @@ document.addEventListener('change', (event) => {
     main.querySelector('[data-condition="' + CSS.escape(condition) + '"]')?.focus({ preventScroll: true });
   } else if (statuses.includes(control.dataset.status)) {
     const status = control.dataset.status;
+    const active = currentSheet();
+    const stats = active && combatValues(active);
+    if (control.checked && status === 'Exausto' && stats?.powerGrade('autossustento') >= 3) {
+      control.checked = false;
+      toast('Autossustento Grau 3 torna o herói imune a Exausto.');
+      return;
+    }
+    if (control.checked && status === 'Assustado' && active && hasTrait(active, stats, 'moral-de-aco')) {
+      control.checked = false;
+      toast('Moral de Aço torna o herói imune a Assustado.');
+      return;
+    }
     updateSheet((sheet) => {
       const set = new Set(sheet.scene.statuses);
       if (control.checked) set.add(status);

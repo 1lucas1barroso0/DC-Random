@@ -1,6 +1,6 @@
 import {
   archetypeById, attributes, conditions, equipmentById, improvements, knowledgeById, limitationTypes, originElements,
-  originById, powerById, tierNumber, tiers, traitById,
+  originById, pereneKnowledge, powerById, tierNumber, tiers, traitById,
 } from './entropy-data.mjs';
 import {
   additionalTrainingOptions, choiceCount, choicesForPower, damageTypes, embeddedPowerById, martialPowers, missionTypes, statuses,
@@ -22,6 +22,7 @@ const textFields = [
   'homebrewNote', 'name', 'civil', 'place', 'team', 'mission', 'concept', 'history', 'appearance', 'notes',
   'limitName', 'limitType', 'limitNote', 'cloneMatrix', 'mythicSource', 'constructUpgrade', 'constructElement',
   'originGift', 'cloneExtra', 'exclusivePower', 'originKnowledge', 'humanTrait', 'freePower',
+  'magicTradition', 'pereneKnowledge',
 ];
 const bonusFields = ['determ', 'defense', 'rd', 'initiative', 'attack'];
 const listFields = ['powers', 'knowledge', 'traits', 'equipment', 'attacks'];
@@ -46,6 +47,7 @@ function normalizeRow(raw) {
     equipped: value.equipped === true,
     attack: integer(value.attack, -100, 100),
     damage: clean(value.damage, 85),
+    damageAttribute: ['Potência', 'Espírito'].includes(value.damageAttribute) ? value.damageAttribute : '',
     reach: clean(value.reach, 50),
     damageType: damageTypes.includes(value.damageType) ? value.damageType : '',
     weaponType: weaponTypes.includes(value.weaponType) ? value.weaponType : '',
@@ -90,6 +92,8 @@ export function normalizeSheet(raw) {
     scene: {
       current: tracked.current == null ? null : integer(tracked.current, 0, 100000),
       actions: integer(tracked.actions ?? 3, 0, 3),
+      mode: tracked.mode === 'resgate' ? 'resgate' : 'combate',
+      actionTaken: tracked.actionTaken === true,
       points: integer(tracked.points, 0, 999),
       conditions: conditions.slice(0, marked + 1),
       extraMarked: marked >= 0 ? extraConditions : integer(tracked.extraMarked ?? 0, 0, extraConditions),
@@ -98,6 +102,23 @@ export function normalizeSheet(raw) {
       recovered: tracked.recovered === true,
       recoveryTurn: tracked.recoveryTurn === true,
       recoveryActions: integer(tracked.recoveryActions, 0, 3),
+      attackCount: integer(tracked.attackCount, 0, 30),
+      initiativeBoost: integer(tracked.initiativeBoost, 0, 100000),
+      reacted: tracked.reacted === true,
+      confusion: integer(tracked.confusion, 0, 6),
+      giant: tracked.giant === true,
+      brace: tracked.brace === true,
+      immortalOffered: tracked.immortalOffered === true,
+      immortalPending: tracked.immortalPending === true,
+      immortalUsed: tracked.immortalUsed === true,
+      roundUses: takeList(tracked.roundUses, 20).map((id) => clean(id, 60)),
+      turnUses: takeList(tracked.turnUses, 20).map((id) => clean(id, 60)),
+      sceneUses: takeList(tracked.sceneUses, 20).map((id) => clean(id, 60)),
+      editionUses: takeList(tracked.editionUses, 20).map((id) => clean(id, 60)),
+      pocket: [...new Set(takeList(tracked.pocket, 20).filter((id) =>
+        Object.hasOwn(equipmentById, id) && equipmentById[id].group === 'Apetrecho'))],
+      log: takeList(tracked.log, 20).map((entry) => clean(entry, 1500)).filter(Boolean),
+      lastTest: integer(tracked.lastTest, 0, 9),
       reputation: integer(tracked.reputation ?? 0, -3, 3),
       uses: Object.fromEntries(Object.entries(record(tracked.uses)).slice(0, 120).map(([id, count]) => [clean(id, 95), integer(count, 0, 3)])),
     },
@@ -110,6 +131,7 @@ export function normalizeSheet(raw) {
 export function inOriginKit(sheet, power) {
   const origin = originById[sheet.origin];
   if (!origin || !power) return false;
+  if (power.id === 'forca-de-aceleracao') return origin.id === 'velocista';
   if (origin.id === 'metahumano') return power.group === 'Superpoder' && power.id !== 'forca-de-aceleracao';
   if (origin.id === 'clone') return sheet.cloneKit.includes(power.id) || sheet.cloneExtra === power.id;
   if (origin.id === 'construto' && sheet.constructElement === power.id) return true;
@@ -118,6 +140,7 @@ export function inOriginKit(sheet, power) {
 
 export function blockedByOrigin(sheet, power) {
   if (!power || inOriginKit(sheet, power) || originBenefits(sheet).powers[power.id]) return false;
+  if (power.id === 'forca-de-aceleracao' && sheet.origin) return true;
   return originById[sheet.origin]?.strict === true || (sheet.origin === 'velocista' && power.group === 'Superpoder');
 }
 
@@ -133,6 +156,9 @@ export function originBenefits(sheet) {
   }
   if (sheet.origin === 'humano' && traitById[sheet.humanTrait]?.pax === 4) traits.add(sheet.humanTrait);
   if (sheet.origin === 'construto' && sheet.constructUpgrade === 'Computador Embutido') skills.add('tecnologia');
+  const hasTrait = (id) => traits.has(id) || sheet.traits.some(({ key }) => key === id);
+  if (hasTrait('bilionario')) traits.add('recursos-financeiros');
+  if (hasTrait('perene') && pereneKnowledge.includes(sheet.pereneKnowledge)) skills.add(sheet.pereneKnowledge);
   return { powers, knowledge: skills, traits };
 }
 
@@ -173,8 +199,10 @@ export function quotePower(sheet, item, gifts = originBenefits(sheet).powers) {
   if (!paid) return 0;
   if (!option || option.pax == null) return null;
   const elevated = sheet.origin === 'novo-deus' && tierNumber(sheet.tier) >= 4 && sheet.exclusivePower === option.id;
-  const authorized = inherent > 0 || elevated;
-  const cost = item.limited && option.group !== 'Artefato' ? Math.max(2, option.pax - 1) : option.pax;
+  const carrier = option.group === 'Artefato' && sheet.traits.some(({ key }) => key === 'portador');
+  const authorized = inherent > 0 || elevated || carrier;
+  const magicDiscount = Number(sheet.origin === 'homo-magi' && option.group === 'Magia' && option.id === sheet.magicTradition);
+  const cost = item.limited && option.group !== 'Artefato' ? Math.max(2, option.pax - magicDiscount - 1) : option.pax - magicDiscount;
   return paid * cost * (inside || authorized || !sheet.origin ? 1 : 2);
 }
 
@@ -193,6 +221,20 @@ export function equipmentCost(item) {
   const material = equipmentById[item.material]?.pax ?? 0;
   const range = item.key === 'arma-a-distancia' && item.expandedReach ? 5 : 0;
   return gear.pax + material + range;
+}
+
+export function quoteResource(sheet, type, item, gifts = originBenefits(sheet)) {
+  if (type === 'equipment') return item.pax ?? equipmentCost(item);
+  if (gifts[type].has(item.key)) return 0;
+  if (item.pax != null) return item.pax;
+  const hasTrait = (id) => gifts.traits.has(id) || sheet.traits.some(({ key }) => key === id);
+  if (type === 'knowledge') {
+    const base = knowledgeById[item.key]?.pax ?? 4;
+    return hasTrait('intelecto-brilhante') ? Math.max(1, Math.floor(base / 2)) : base;
+  }
+  const base = traitById[item.key]?.pax ?? 4;
+  const discounted = hasTrait('bilionario') && ['base-de-operacoes', 'fortaleza-oculta', 'veiculo-especial', 'veiculo-lendario'].includes(item.key);
+  return discounted ? Math.max(1, base - 3) : base;
 }
 
 export function calculate(sheet) {
@@ -307,6 +349,7 @@ export function calculate(sheet) {
       if (item.limited && !item.note?.trim()) warn('Descreva a Limitação de ' + title + ' nas notas do Poder.');
     }
     if (item.key === 'superforca') activeAttrs.Potência += 2 * item.grade;
+    if (item.key === 'forca-de-aceleracao') activeAttrs.Agilidade += 3 * item.grade;
     if (item.key === 'invulnerabilidade') {
       defense += item.grade;
       rd += item.grade;
@@ -319,33 +362,54 @@ export function calculate(sheet) {
     }
     if (item.key === 'velocidade-sobre-humana') initiative += 5;
   }
+  if (powerRows.some(({ key }) => key === 'forca-de-aceleracao')) {
+    if (powerRows.some(({ key }) => key === 'velocidade-sobre-humana')) error('Força de Aceleração e Velocidade Sobre-Humana são incompatíveis.');
+  }
   if (uniqueItems > Math.max(1, Math.floor(activeAttrs.Espírito / 3))) error('O limite de Equipamentos Únicos portados depende do Espírito. Confira quais o herói leva.');
   if (metaMax > 1) error('Na criação de Metahumano, apenas um Poder pode alcançar o teto do Tier.');
   if (outsideArtifacts > Number(portador)) error('Artefatos fora do kit exigem Portador para cada acesso permitido.');
   for (const key of duplicates(sheet.powers)) {
     if (key !== 'treinamento-adicional' && key !== 'equipamento-unico') error('Poder repetido: ' + (powerById[key]?.name ?? key) + '.');
   }
+  const hasTrait = (id) => gifts.traits.has(id) || sheet.traits.some(({ key }) => key === id);
+  const hasKnowledge = (id) => gifts.knowledge.has(id) || sheet.knowledge.some(({ key }) => key === id);
+  if (hasTrait('forca-interior')) {
+    if (sheet.origin !== 'humano') error('Força Interior exige a Origem Humano.');
+    activeAttrs.Mente += 2;
+    activeAttrs.Espírito += 2;
+  }
+  const intellect = hasTrait('intelecto-brilhante');
+  if (intellect) {
+    if (activeAttrs.Mente < 9) error('Intelecto Brilhante exige Mente 9 ou maior.');
+    activeAttrs.Mente += 3;
+  }
+  if (hasTrait('atirador-nato') && !powerRows.some(({ key }) => key === 'atirador')) error('Atirador Nato exige Atirador.');
+  if (hasTrait('magia-falada') && !powerRows.some(({ key }) => powerById[key]?.group === 'Magia')) error('Magia Falada exige Magia.');
+  if (hasTrait('motorista-fantastico') && !hasKnowledge('pilotagem')) error('Motorista Fantástico exige Pilotagem.');
+  if (hasTrait('metalutador') && sheet.origin !== 'metahumano') error('Metalutador exige a Origem Metahumano.');
   for (const item of sheet.knowledge) {
     const option = knowledgeById[item.key];
-    costs.knowledge += gifts.knowledge.has(item.key) ? 0 : item.pax ?? option?.pax ?? 4;
+    costs.knowledge += quoteResource(sheet, 'knowledge', item, gifts);
     if (!option && !item.name.trim()) warn('Complete o nome de um Conhecimento.');
   }
   for (const item of sheet.traits) {
     const option = traitById[item.key];
     if (option?.expansion && !sheet.expansion) error('Ative Vanguard Bay para usar ' + option.name + '.');
-    costs.traits += gifts.traits.has(item.key) ? 0 : item.pax ?? option?.pax ?? 4;
+    costs.traits += quoteResource(sheet, 'traits', item, gifts);
     if (item.key === 'fama' && sheet.tier === 'D') error('Fama exige Tier C ou superior.');
-    if (item.key === 'casca-grossa') rd += 2;
     if (!option && !item.name.trim()) warn('Complete o nome de um Traço.');
   }
-  for (const key of duplicates(sheet.traits)) error('Traço repetido: ' + (traitById[key]?.name ?? key) + '.');
+  if (hasTrait('casca-grossa')) rd += 2;
+  for (const key of duplicates(sheet.traits)) {
+    if (!['pet', 'veiculo-especial'].includes(key)) error('Traço repetido: ' + (traitById[key]?.name ?? key) + '.');
+  }
   for (const key of duplicates(sheet.knowledge)) {
     if (key !== 'academico') error('Conhecimento repetido: ' + (knowledgeById[key]?.name ?? key) + '.');
   }
   let armorCount = 0;
   for (const item of sheet.equipment) {
     const gear = equipmentById[item.key];
-    costs.equipment += item.pax ?? equipmentCost(item);
+    costs.equipment += quoteResource(sheet, 'equipment', item, gifts);
     if (gear?.group === 'Arma' && item.key === 'arma-marcial' && !item.weaponType) warn('Escolha o tipo da arma marcial.');
     if (gear?.group === 'Arma' && item.key === 'arma-a-distancia' && item.material === 'metal-enesimo') error('Metal Enésimo para armas se aplica às marciais.');
     if (!gear && !item.name.trim()) warn('Complete o nome de um Equipamento.');

@@ -43,12 +43,14 @@ export function normalizeCrisisEdition(saved) {
     Array.isArray(entry.rolls) && entry.rolls.every((face) => Number.isInteger(face) && face >= 1 && face <= 20)
   ).slice(0, 30) : [];
   const latest = log.find((entry) => entry.edition === edition);
-  return { edition, total: latest?.total ?? 0, locked: Boolean(latest?.rolls.length), log };
+  const pending = Number.isSafeInteger(saved?.pending) && saved.pending > 0 ? saved.pending : 0;
+  return { edition, total: latest?.total ?? 0, locked: Boolean(latest?.rolls.length), pending, log };
 }
 
 export function checkCrisis(edition, spent, cryptoProvider) {
-  if (edition.locked || !Number.isInteger(spent) || spent < 1 || spent > 999) return edition;
-  const total = edition.total + spent;
+  const pending = edition.pending ?? 0;
+  if (edition.locked || !Number.isInteger(spent) || spent < 0 || spent > 999 || spent + pending < 1) return edition;
+  const total = edition.total + pending + spent;
   const d6 = randomIndex(6, cryptoProvider) + 1;
   const rolls = d6 <= total ? rollCrisis(cryptoProvider) : [];
   return normalizeCrisisEdition({

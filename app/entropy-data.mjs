@@ -100,6 +100,7 @@ export const origins = [
 ];
 export const originById = index(origins);
 export const originElements = elemental;
+export const pereneKnowledge = ['psicologia', 'ocultismo', 'academico', 'sobrevivencia'];
 export const improvements = ['Computador Embutido', 'Arma Acoplada', 'IA Tática'];
 export const archetypes = [
   ['Anti-Herói', 'Má Reputação', 60, ['Amigo de um Amigo', 'Jogo Sujo', 'Eu Sigo Outras Regras', 'Lobo Solitário']],

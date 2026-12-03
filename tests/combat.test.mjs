@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { attackOptions, beginCombatRound, beginCombatTurn, combatValues, receiveDamage, rollAttack, rollAttribute, useAlmost } from '../app/combat.mjs';
+import { obtainGadget, startSheetEdition, useCombatAbility, useGadget } from '../app/combat-abilities.mjs';
+import { checkCrisis, normalizeCrisisEdition } from '../app/crisis.mjs';
+import { normalizeEditorScene, resolveEditorScene } from '../app/editor-scenes.mjs';
+import { calculate, newSheet, normalizeSheet, sheetIssues } from '../app/entropy.mjs';
+import { finishScene, recoverDetermination } from '../app/play.mjs';
+import { createBackup, parseBackup } from '../app/storage.mjs';
+
+const rng = (...faces) => ({ getRandomValues(buffer) {
+  assert.ok(faces.length > 0, 'A operação pediu uma rolagem adicional');
+  buffer[0] = faces.shift() - 1;
+} });
+const hit = (overrides = {}) => ({
+  id: 'unarmed', actions: 1, target: 15, modifier: 0, edge: 0, reroll: false, powerful: false, ...overrides,
+});
+
+test('Velocista C combina concessões e calcula o orçamento, a Agilidade e os ataques', () => {
+  const sheet = newSheet({
+    name: 'Velocista de Teste', tier: 'C', origin: 'velocista', archetype: 'campeao-do-amanha',
+    skills: ['Heroísmo Clássico', 'Verdade e Justiça'], freePower: 'eletrocinese', determinationPax: 1,
+    attrs: { Agilidade: 9, Potência: 3, Precisão: 3, Resistência: 3 },
+    powers: [{ key: 'forca-de-aceleracao', grade: 3 }, { key: 'eletrocinese', grade: 1, damageAttribute: 'Potência' }],
+    traits: [{ key: 'apetrechos-de-bolso' }],
+  });
+  const stats = combatValues(sheet);
+  assert.deepEqual(sheetIssues(sheet, stats), []);
+  assert.equal(stats.spent, 60);
+  assert.equal(stats.attrs.Agilidade, 18);
+  assert.equal(stats.initiative, 28);
+  assert.equal(stats.maxDeterm, 19);
+  assert.equal(stats.defense + stats.attrs.Agilidade, 36);
+  const options = attackOptions(sheet, stats);
+  assert.equal(options.find((attack) => attack.id === 'tornado').fixedDamage, 9);
+  assert.equal(rollAttack(sheet, stats, hit({ id: 'arc-espirito', target: 18 }), rng(20, 2, 3)).total, 22);
+  assert.match(sheet.scene.log[0], /Dano 8 Elemental.*Atordoado por 1 Rodada/);
+  assert.equal(sheet.scene.current, 18);
+});
+
+test('o terceiro ataque inclui as Ações de recuperação e dobra apenas dados na Página Dupla', () => {
+  const sheet = newSheet({ tier: 'C', attrs: { Potência: 3, Precisão: 3 }, scene: { current: 5 } });
+  assert.ok(recoverDetermination(sheet, calculate(sheet), 2, 4));
+  assert.equal(rollAttack(sheet, combatValues(sheet), hit(), rng(20, 2, 3)).outcome, 'Página Dupla');
+  assert.equal(sheet.scene.actions, 0);
+  assert.match(sheet.scene.log[0], /20 − 5 = 15.*Dano 8/);
+  beginCombatTurn(sheet);
+  assert.equal(sheet.scene.attackCount, 0);
+  assert.equal(rollAttack(sheet, combatValues(sheet), hit({ actions: 3, target: 25 }), rng(2)).outcome, 'Sucesso');
+  assert.match(sheet.scene.log[0], /Dano 5/);
+});
+
+test('Reação fica bloqueada até Nova Rodada e Faz Cócegas continua limitado à Cena', () => {
+  const sheet = newSheet({ powers: [{ key: 'invulnerabilidade' }] });
+  assert.equal(useCombatAbility(sheet, combatValues(sheet), 'tickles'), true);
+  assert.equal(sheet.scene.current, 11);
+  assert.equal(sheet.scene.actions, 2);
+  beginCombatTurn(sheet);
+  assert.equal(useCombatAbility(sheet, combatValues(sheet), 'dodge'), false);
+  beginCombatRound(sheet);
+  assert.equal(useCombatAbility(sheet, combatValues(sheet), 'tickles'), false);
+  assert.equal(useCombatAbility(sheet, combatValues(sheet), 'dodge'), true);
+  finishScene(sheet);
+  assert.equal(useCombatAbility(sheet, combatValues(sheet), 'tickles'), true);
+});
+
+test('Gigantificação, dano e Imortal preservam os estados durante a batalha', () => {
+  const sheet = newSheet({ tier: 'C', traits: [{ key: 'imortal' }], powers: [{ key: 'forma-gigante', grade: 3 }] });
+  assert.ok(useCombatAbility(sheet, combatValues(sheet), 'giant'));
+  assert.equal(combatValues(sheet).attrs.Resistência, 6);
+  assert.equal(combatValues(sheet).rd, 3);
+  assert.equal(sheet.scene.current, 13);
+  beginCombatTurn(sheet);
+  assert.equal(sheet.scene.current, 12);
+  assert.ok(receiveDamage(sheet, combatValues(sheet), { raw: 16, rd: 3, isAttack: true }));
+  assert.equal(sheet.scene.current, 0);
+  assert.deepEqual(sheet.scene.conditions, ['Cansado']);
+  assert.ok(receiveDamage(sheet, combatValues(sheet), { raw: 8, rd: 0, isAttack: true, critical: true }));
+  assert.ok(sheet.scene.immortalOffered);
+  sheet.scene.immortalPending = true;
+  beginCombatRound(sheet);
+  assert.deepEqual(sheet.scene.conditions, ['Cansado', 'Ferido']);
+  assert.equal(sheet.scene.current, 1);
+  assert.equal(sheet.scene.immortalUsed, true);
+  assert.equal(combatValues(sheet).rd, 0);
+});
+
+test('Apetrechos de Bolso cobram DET por aquisição e Ação e uso por efeito', () => {
+  const sheet = newSheet({ traits: [{ key: 'apetrechos-de-bolso' }] });
+  assert.ok(obtainGadget(sheet, combatValues(sheet), 'arpeu'));
+  assert.equal(sheet.scene.current, 11);
+  assert.equal(sheet.scene.actions, 3);
+  assert.equal(obtainGadget(sheet, combatValues(sheet), 'respirador'), false);
+  assert.ok(useGadget(sheet, combatValues(sheet), 'pocket:arpeu'));
+  assert.equal(sheet.scene.actions, 2);
+  assert.equal(sheet.scene.uses['pocket:arpeu'], 2);
+  const [copy] = parseBackup(createBackup([sheet]));
+  assert.deepEqual(copy.scene, sheet.scene);
+  startSheetEdition(copy);
+  assert.deepEqual(copy.scene.uses, {});
+  assert.equal(copy.scene.pocket[0], 'arpeu');
+});
+
+test('Testes comuns oferecem Quase! e Testes Opostos se resolvem pelo total', () => {
+  const sheet = newSheet({ scene: { conditions: ['Cansado', 'Ferido'] } });
+  const options = { attribute: 'Mente', target: 15, modifier: 0, edge: 0 };
+  assert.equal(rollAttribute(sheet, combatValues(sheet), options, rng(19, 12)).outcome, 'Fracasso');
+  assert.equal(sheet.scene.lastTest, 3);
+  assert.ok(useAlmost(sheet, combatValues(sheet)));
+  assert.equal(sheet.scene.current, 9);
+  assert.equal(rollAttribute(sheet, combatValues(sheet), { ...options, opposed: true }, rng(15, 18)).outcome, 'Empate · repita o Teste');
+  assert.equal(sheet.scene.lastTest, 0);
+});
+
+test('Heroísmo Clássico isenta a primeira Ação de Resgate e o modo aplica a sobretaxa do Anti-Herói', () => {
+  const hero = newSheet({ origin: 'velocista', skills: ['Heroísmo Clássico'], scene: { mode: 'resgate' } });
+  assert.ok(useCombatAbility(hero, combatValues(hero), 'speed-rescue'));
+  assert.equal(combatValues(hero).currentDeterm, 12);
+  assert.equal(hero.scene.actions, 2);
+  assert.ok(useCombatAbility(hero, combatValues(hero), 'rapid-mind'));
+  assert.equal(combatValues(hero).currentDeterm, 11);
+  const antihero = newSheet({ archetype: 'anti-heroi', powers: [{ key: 'forma-gigante' }], scene: { mode: 'resgate' } });
+  assert.ok(useCombatAbility(antihero, combatValues(antihero), 'giant'));
+  assert.equal(combatValues(antihero).currentDeterm, 8);
+  const roll = rollAttribute(antihero, combatValues(antihero), {
+    attribute: 'Potência', target: 15, modifier: 0, edge: 0, actions: 2,
+  }, rng(4, 13));
+  assert.equal(roll.outcome, 'Sucesso');
+  assert.equal(antihero.scene.actions, 0);
+});
+
+test('uma checagem incorpora o gasto das fichas sem duplicá-lo', () => {
+  const pending = normalizeCrisisEdition({ pending: 2 });
+  const checked = checkCrisis(pending, 1, rng(6));
+  assert.equal(checked.total, 3);
+  assert.equal(checked.pending, 0);
+  assert.equal(checkCrisis(checked, 0), checked);
+});
+
+test('Relógio, Desastre e Impacto seguem os resultados finais de uma Catástrofe', () => {
+  const scene = normalizeEditorScene({ title: 'Apagão', catastrophe: true, size: 6, target: 15, disaster: 4, impact: 2 });
+  const near = resolveEditorScene(scene, 'dupla');
+  assert.equal(near.disaster, 1);
+  assert.equal(resolveEditorScene(near, 'sucesso').result, 'contida');
+  const first = resolveEditorScene(scene, 'corte');
+  const second = resolveEditorScene(first, 'corte');
+  const complete = resolveEditorScene(second, 'corte');
+  assert.equal(complete.result, 'consequencia');
+  assert.equal(complete.integrity, 8);
+  assert.equal(resolveEditorScene(complete, 'corte'), complete);
+});
+
+test('Concessões e descontos de Perene, Homo Magi e Intelecto Brilhante entram no orçamento', () => {
+  const sheet = newSheet({
+    tier: 'C', origin: 'homo-magi', magicTradition: 'feiticaria', attrs: { Mente: 9 }, pereneKnowledge: 'sobrevivencia',
+    powers: [{ key: 'feiticaria', grade: 2 }, { key: 'artes-ocultas', grade: 1 }],
+    traits: [{ key: 'perene' }, { key: 'intelecto-brilhante' }],
+    knowledge: [{ key: 'sobrevivencia' }, { key: 'pilotagem' }, { key: 'ocultismo' }],
+  });
+  const stats = calculate(sheet);
+  assert.equal(stats.costs.powers, 16);
+  assert.equal(stats.costs.knowledge, 2);
+  assert.equal(stats.attrs.Mente, 12);
+  assert.ok(stats.gifts.knowledge.has('sobrevivencia'));
+  assert.equal(normalizeSheet({}).scene.reacted, false);
+});

@@ -1,5 +1,6 @@
 import { normalizeSheet, uid } from './entropy.mjs';
 import { normalizeCrisisEdition } from './crisis.mjs';
+import { normalizeEditorScene } from './editor-scenes.mjs';
 
 const KEY = 'torre-de-vigilancia.v1';
 const CRISIS_KEY = 'torre-de-vigilancia.crise.v1';
@@ -41,6 +42,8 @@ export function normalizeWorkspace(saved) {
     history: Array.isArray(saved?.history) ? saved.history.filter((value) => typeof value === 'string').slice(0, 30) : [],
     randomScope: saved?.randomScope === 'all' ? 'all' : 'current',
     draft: saved?.draft && typeof saved.draft === 'object' ? saved.draft : {},
+    crisisEdition: saved?.crisisEdition ? normalizeCrisisEdition(saved.crisisEdition) : null,
+    editorScenes: Array.isArray(saved?.editorScenes) ? saved.editorScenes.map(normalizeEditorScene).filter(({ title }) => title) : [],
   };
 }
 
@@ -57,8 +60,6 @@ export function loadCrisisEdition() {
   try { saved = JSON.parse(readBrowserStorage(CRISIS_KEY)); } catch { saved = null; }
   return normalizeCrisisEdition(saved);
 }
-
-export const saveCrisisEdition = (edition) => writeBrowserStorage(CRISIS_KEY, JSON.stringify(edition));
 
 export function createBackup(characters, now = new Date()) {
   return JSON.stringify({

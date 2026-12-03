@@ -1,0 +1,235 @@
+import { attributes, tierNumber, slug } from './entropy-data.mjs';
+import { calculate } from './entropy.mjs';
+import { conditionCount, actionsForTurn, markConditions, newTurn, setCurrentDetermination } from './play.mjs';
+import { randomIndex } from './randomness.mjs';
+
+export const rollDie = (sides, crypto) => randomIndex(sides, crypto) + 1;
+
+export function rollCheck({ modifier, target, edge = 0, fixed = false, attack = false }, crypto) {
+  const dice = fixed ? [20] : [rollDie(20, crypto)];
+  if (!fixed && edge) dice.push(rollDie(20, crypto));
+  const face = edge < 0 ? Math.min(...dice) : Math.max(...dice);
+  const adjustment = Math.sign(edge) * Math.max(0, Math.abs(edge) - 1) * 2;
+  const total = face + modifier + adjustment;
+  const margin = total - target;
+  const failed = margin < 0 || (!attack && face === 1);
+  const outcome = failed ? (margin <= -10 || (!attack && face === 1) ? 'Corte Editorial' : 'Fracasso')
+    : margin >= 10 || (face === 20 && (!attack || !fixed || margin > 0)) ? 'Página Dupla' : 'Sucesso';
+  return { dice, face, modifier: modifier + adjustment, total, outcome, target };
+}
+
+export function attributeEdge(sheet, attribute, attack = false) {
+  const { conditions, statuses } = sheet.scene;
+  return -Number(conditions.includes('Ferido')) -
+    Number(attack && statuses.includes('Caído')) -
+    Number(statuses.includes('Abalado') && ['Mente', 'Espírito'].includes(attribute)) -
+    Number(statuses.includes('Enfraquecido') && attribute === 'Potência') -
+    Number(statuses.includes('Exausto') && ['Potência', 'Resistência', 'Mente'].includes(attribute));
+}
+
+export function combatValues(sheet, stats = calculate(sheet)) {
+  const powerGrade = (key) => stats.powerRows.find((power) => power.key === key)?.grade ?? 0;
+  const giant = sheet.scene.giant && stats.currentDeterm > 0 && !sheet.scene.conditions.includes('K.O.') ? powerGrade('forma-gigante') : 0;
+  return {
+    ...stats, giant, powerGrade, rd: stats.rd + giant,
+    attrs: { ...stats.attrs, Potência: stats.attrs.Potência + 2 * giant, Resistência: stats.attrs.Resistência + 2 * giant },
+  };
+}
+
+export function actionPenalty(sheet) {
+  return 5 * (sheet.scene.attackCount + sheet.scene.recoveryActions);
+}
+
+export const canReact = (sheet) => !sheet.scene.reacted && sheet.scene.actions > 0 && actionsForTurn(sheet) > 0;
+export function detCost(sheet, cost, actions = 0, power = false) {
+  const rescue = sheet.scene.mode === 'resgate';
+  if (rescue && actions > 0 && !sheet.scene.actionTaken && sheet.skills.includes('Heroísmo Clássico')) return 0;
+  const surcharge = rescue && power && sheet.archetype === 'anti-heroi' ? 2 : 0;
+  const multiplier = sheet.scene.confusion >= 5 && sheet.scene.statuses.includes('Confuso') ? 2 : 1;
+  return (cost + surcharge) * multiplier;
+}
+
+function canPayAction(sheet, stats, actions, det, reaction) {
+  return Number.isInteger(actions) && actions >= 0 && actions <= sheet.scene.actions &&
+    Number.isInteger(det) && det >= 0 && det <= stats.currentDeterm && actionsForTurn(sheet) > 0 &&
+    (!reaction || (actions >= 1 && canReact(sheet)));
+}
+
+export function payAction(sheet, stats, actions, det = 0, reaction = false) {
+  if (!canPayAction(sheet, stats, actions, det, reaction)) return false;
+  sheet.scene.actions -= actions;
+  if (actions > 0) sheet.scene.actionTaken = true;
+  if (reaction) sheet.scene.reacted = true;
+  if (det) setCurrentDetermination(sheet, stats.currentDeterm, stats.currentDeterm - det);
+  sheet.scene.lastTest = 0;
+  return true;
+}
+
+export function recordPlay(sheet, text) {
+  sheet.scene.log = [text, ...sheet.scene.log].slice(0, 20);
+}
+
+export function recordAction(sheet, stats, { label, actions, det, attack, reaction, power }) {
+  const cost = detCost(sheet, det, actions, power);
+  if (!label || !payAction(sheet, stats, actions, cost, reaction)) return false;
+  if (attack) sheet.scene.attackCount++;
+  recordPlay(sheet, label + ' · ' + actions + ' Ação(ões) · ' + cost + ' DET' + (reaction ? ' · Reação' : ''));
+  return true;
+}
+
+export function boostInitiative(sheet, stats, amount) {
+  if (!Number.isInteger(amount) || amount < 1 || sheet.scene.initiativeBoost || !payAction(sheet, stats, 0, amount)) return false;
+  sheet.scene.initiativeBoost = amount;
+  recordPlay(sheet, 'Iniciativa ' + (stats.initiative + amount) + ' · ' + amount + ' DET');
+  return true;
+}
+
+export function rollAttribute(sheet, stats, { attribute, target, edge, modifier, opposed, actions = 0 }, crypto) {
+  if (!attributes.includes(attribute) || !Number.isInteger(target) || !Number.isInteger(edge) ||
+      !Number.isInteger(modifier) || actionsForTurn(sheet) === 0) return false;
+  if (actions && (sheet.scene.mode !== 'resgate' || opposed || !canPayAction(sheet, stats, actions, 0, false))) return false;
+  const bonus = stats.attrs[attribute] + modifier;
+  const roll = rollCheck({ modifier: bonus, target, edge: edge + attributeEdge(sheet, attribute) + Number(actions === 2), fixed: actions === 3 }, crypto);
+  if (actions) payAction(sheet, stats, actions);
+  if (opposed) roll.outcome = roll.total === target ? 'Empate · repita o Teste' : roll.total > target ? 'Vitória' : 'Derrota';
+  sheet.scene.lastTest = !opposed && roll.outcome === 'Fracasso' ? target - roll.total : 0;
+  recordPlay(sheet, attribute + ' · ' + checkText(roll) + (opposed ? ' · total oposto ' + target : ' · Tensão ' + target));
+  return roll;
+}
+
+export function useAlmost(sheet, stats) {
+  const cost = sheet.scene.lastTest;
+  if (cost < 1 || cost > stats.currentDeterm || actionsForTurn(sheet) === 0) return false;
+  setCurrentDetermination(sheet, stats.currentDeterm, stats.currentDeterm - cost);
+  sheet.scene.lastTest = 0;
+  recordPlay(sheet, 'Quase! · ' + cost + ' DET · Fracasso convertido em Sucesso');
+  return true;
+}
+
+function checkText(roll) {
+  const signed = roll.modifier < 0 ? ' − ' + Math.abs(roll.modifier) : ' + ' + roll.modifier;
+  return 'd20 [' + roll.dice.join(', ') + '], valeu ' + roll.face + signed + ' = ' + roll.total + ' · ' + roll.outcome;
+}
+
+export function attackOptions(sheet, stats) {
+  const sides = Number(stats.die.slice(2));
+  const melee = { count: 1, sides, bonus: stats.attrs.Potência, type: 'Físico' };
+  const attacks = [{ id: 'unarmed', label: 'Desarmado', attack: stats.attack, ...melee }];
+  if (stats.naturalWeaponBonus) attacks.push({ id: 'natural', label: 'Presas / Garras', attack: stats.attack + stats.naturalWeaponBonus, ...melee, natural: true });
+  if (stats.powerGrade('forca-de-aceleracao') >= 2) {
+    attacks.push({ id: 'instant', label: 'Soco Instantâneo · Afastado · 2 DET', attack: stats.attack, ...melee, det: 2 });
+    attacks.push({ id: 'tornado', label: 'Tornado Escarlate · Próximo · 2 DET', attack: stats.attack,
+      fixedDamage: Math.floor(stats.attrs.Agilidade / 2), type: 'Físico', det: 2 });
+  }
+  const arc = stats.powerRows.find((row) => row.key === 'eletrocinese' && row.damageAttribute);
+  if (arc) {
+    for (const attr of ['Precisão', 'Potência', 'Espírito']) {
+      attacks.push({ id: 'arc-' + slug(attr), label: 'Descarga em Arco · ' + attr + ' · 1 DET',
+        attack: stats.attack - stats.attrs.Precisão + stats.attrs[attr], attribute: attr,
+        count: 1, sides, bonus: stats.attrs[arc.damageAttribute], type: 'Elemental (Elétrico)', det: 1, arc: true });
+    }
+  }
+  for (const item of sheet.attacks) {
+    const damage = parseDamage(item.damage);
+    attacks.push({ id: 'custom-' + item.id, label: item.name + ' · ' + item.reach, attack: stats.attack + item.attack,
+      ...damage, type: item.damageType, manualDamage: damage ? '' : item.damage });
+  }
+  return attacks;
+}
+
+function parseDamage(value) {
+  const text = value.trim().replace(/\s+/g, '').replace('−', '-');
+  if (/^\d{1,5}$/.test(text)) return { fixedDamage: Number(text) };
+  const match = /^(\d{0,2})[dD](4|6|8|10|12|20|100)([+-]\d{1,5})?$/.exec(text);
+  if (!match || match[1] === '0' || match[1] === '00') return null;
+  return { count: Number(match[1] || 1), sides: Number(match[2]), bonus: Number(match[3] || 0) };
+}
+
+export function rollAttack(sheet, stats, { id, actions, target, modifier, edge, reroll, powerful, penaltyStep = 5 }, crypto) {
+  const attack = attackOptions(sheet, stats).find((item) => item.id === id);
+  if (!attack || ![1, 2, 3].includes(actions) || !Number.isInteger(target) || !Number.isInteger(modifier) ||
+      !Number.isInteger(edge) || (attack.det && actions !== 1)) return false;
+  const canPower = id === 'unarmed' || id === 'natural' || id === 'instant';
+  const extra = Boolean(powerful && canPower && stats.powerGrade('superforca'));
+  if (!Number.isInteger(penaltyStep) || penaltyStep < 0 || penaltyStep > 5) return false;
+  const costActions = actions + Number(extra);
+  const costDet = detCost(sheet, (attack.det ?? 0) + Number(extra), costActions, Boolean(attack.det || extra));
+  if (!canPayAction(sheet, stats, costActions, costDet, false)) return false;
+  const penalty = penaltyStep * (sheet.scene.attackCount + sheet.scene.recoveryActions);
+  const roll = rollCheck({ modifier: attack.attack + modifier - penalty, target,
+    edge: edge + attributeEdge(sheet, attack.attribute || 'Precisão', true) + Number(actions === 2),
+    fixed: actions === 3, attack: true }, crypto);
+  let message = attack.label + ' · ' + checkText(roll) + ' · Defesa ' + target;
+  const critical = roll.outcome === 'Página Dupla';
+  if (roll.total >= target) {
+    if (attack.manualDamage) message += ' · Dano a resolver na mesa: ' + attack.manualDamage;
+    else if (attack.fixedDamage != null) message += ' · Dano fixo ' + attack.fixedDamage;
+    else {
+      const dice = Array.from({ length: (attack.count + Number(extra)) * (critical ? 2 : 1) }, () => {
+        const first = rollDie(attack.sides, crypto);
+        const second = attack.natural && reroll && first === 1 ? rollDie(attack.sides, crypto) : null;
+        return { value: second ?? first, text: second == null ? String(first) : '1→' + second };
+      });
+      const damage = Math.max(0, dice.reduce((sum, die) => sum + die.value, attack.bonus));
+      message += ' · Dano ' + damage + ' ' + attack.type + ' antes de RD [' + dice.map((die) => die.text).join(', ') +
+        ']' + (attack.bonus ? ' ' + (attack.bonus > 0 ? '+' : '−') + ' ' + Math.abs(attack.bonus) : '');
+    }
+    if (attack.arc && critical) message += ' · Alvo Atordoado por 1 Rodada';
+  }
+  payAction(sheet, stats, costActions, costDet);
+  sheet.scene.attackCount++;
+  recordPlay(sheet, message);
+  return roll;
+}
+
+export function receiveDamage(sheet, stats, { raw, rd, condition, critical, isAttack }) {
+  if (!Number.isInteger(raw) || raw < 0 || !Number.isInteger(rd) || rd < 0) return false;
+  const net = Math.max(0, raw - rd);
+  if (isAttack) sheet.scene.brace = false;
+  const before = conditionCount(sheet);
+  const hadDeterm = stats.currentDeterm > 0;
+  if (net && !sheet.scene.conditions.includes('K.O.')) {
+    if (critical && isAttack && !hadDeterm) markConditions(sheet, sheet.extraConditions + 3);
+    else if ((condition && isAttack) || !hadDeterm || sheet.scene.statuses.includes('Vulnerável')) markConditions(sheet, before + 1);
+    else setCurrentDetermination(sheet, stats.currentDeterm, Math.max(0, stats.currentDeterm - net));
+  }
+  sheet.scene.lastTest = 0;
+  const effect = conditionCount(sheet) > before ? ' · Condição marcada' : '';
+  recordPlay(sheet, 'Dano recebido · ' + raw + ' − RD ' + rd + ' = ' + net + effect);
+  return true;
+}
+
+export function beginCombatTurn(sheet, crypto) {
+  const stats = combatValues(sheet);
+  if (stats.giant && stats.currentDeterm > 0 && !sheet.scene.conditions.includes('K.O.')) {
+    setCurrentDetermination(sheet, stats.currentDeterm, stats.currentDeterm - 1);
+    recordPlay(sheet, 'Gigantificação · 1 DET de manutenção');
+  }
+  if (sheet.scene.current === 0 || sheet.scene.conditions.includes('K.O.')) sheet.scene.giant = false;
+  newTurn(sheet);
+  if (sheet.scene.statuses.includes('Sangrando') && !sheet.scene.conditions.includes('K.O.')) {
+    const current = calculate(sheet).currentDeterm;
+    const loss = Math.min(current, tierNumber(sheet.tier));
+    setCurrentDetermination(sheet, current, current - loss);
+    if (loss) recordPlay(sheet, 'Sangrando · perdeu ' + loss + ' DET no início do Turno');
+  }
+  if (sheet.scene.statuses.includes('Confuso') && actionsForTurn(sheet) > 0) {
+    sheet.scene.confusion = rollDie(6, crypto);
+    const result = sheet.scene.confusion <= 4 ? 'use as Ações para atacar o aliado mais próximo' : 'dobre o custo em DET das Ações';
+    recordPlay(sheet, 'Confuso · d6 ' + sheet.scene.confusion + ' · ' + result);
+  }
+}
+
+export function beginCombatRound(sheet) {
+  const stats = combatValues(sheet);
+  sheet.scene.reacted = false;
+  sheet.scene.roundUses = [];
+  if (sheet.scene.immortalPending && sheet.scene.conditions.includes('K.O.')) {
+    markConditions(sheet, sheet.extraConditions + 2);
+    setCurrentDetermination(sheet, stats.currentDeterm, 1);
+    recordPlay(sheet, 'Imortal · retornou com 1 DET e Ferido');
+  }
+  if (sheet.scene.immortalOffered) sheet.scene.immortalUsed = true;
+  sheet.scene.immortalOffered = false;
+  sheet.scene.immortalPending = false;
+}

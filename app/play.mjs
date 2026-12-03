@@ -7,9 +7,17 @@ export function conditionCount(sheet) {
 
 export function markConditions(sheet, count) {
   const chosen = Math.min(sheet.extraConditions + conditions.length, Math.max(0, count));
+  const wasKnockedOut = sheet.scene.conditions.includes('K.O.');
   if (chosen > conditionCount(sheet)) wake(sheet);
   sheet.scene.extraMarked = Math.min(sheet.extraConditions, chosen);
   sheet.scene.conditions = conditions.slice(0, Math.max(0, chosen - sheet.extraConditions));
+  const isKnockedOut = sheet.scene.conditions.includes('K.O.');
+  if (isKnockedOut) sheet.scene.giant = false;
+  if (isKnockedOut && !wasKnockedOut && !sheet.scene.immortalUsed &&
+      !sheet.scene.immortalOffered && sheet.traits.some(({ key }) => key === 'imortal')) {
+    sheet.scene.immortalOffered = true;
+  }
+  if (!isKnockedOut) sheet.scene.immortalPending = false;
   sheet.scene.actions = Math.min(sheet.scene.actions, actionsForTurn(sheet));
 }
 
@@ -29,7 +37,10 @@ export function actionsForTurn(sheet) {
 export function setCurrentDetermination(sheet, previous, amount) {
   sheet.scene.current = amount;
   if (amount < previous) wake(sheet);
-  if (previous > 0 && amount === 0) markConditions(sheet, conditionCount(sheet) + 1);
+  if (previous > 0 && amount === 0) {
+    sheet.scene.giant = false;
+    markConditions(sheet, conditionCount(sheet) + 1);
+  }
 }
 
 function wake(sheet) {
@@ -50,6 +61,7 @@ export function recoverDetermination(sheet, stats, actions, rolled) {
   if (!recoverChoices(sheet, stats).includes(actions) || !Number.isInteger(rolled) || rolled < actions || rolled > actions * die) return false;
   sheet.scene.current = Math.min(stats.maxDeterm, stats.currentDeterm + rolled);
   sheet.scene.actions -= actions;
+  sheet.scene.actionTaken = true;
   sheet.scene.recovered = true;
   sheet.scene.recoveryTurn = true;
   sheet.scene.recoveryActions = actions;
@@ -60,12 +72,30 @@ export function newTurn(sheet) {
   sheet.scene.actions = actionsForTurn(sheet);
   sheet.scene.recoveryTurn = false;
   sheet.scene.recoveryActions = 0;
+  sheet.scene.attackCount = 0;
+  sheet.scene.brace = false;
+  sheet.scene.lastTest = 0;
+  sheet.scene.turnUses = [];
+  sheet.scene.confusion = 0;
+}
+
+function resetScene(sheet) {
+  if (sheet.scene.immortalOffered) sheet.scene.immortalUsed = true;
+  sheet.scene.immortalOffered = false;
+  sheet.scene.immortalPending = false;
+  sheet.scene.giant = false;
+  sheet.scene.initiativeBoost = 0;
+  sheet.scene.actionTaken = false;
+  sheet.scene.reacted = false;
+  sheet.scene.roundUses = [];
+  sheet.scene.sceneUses = [];
+  sheet.scene.recovered = false;
+  newTurn(sheet);
 }
 
 export function finishScene(sheet) {
   markConditions(sheet, conditionCount(sheet) - 1);
-  sheet.scene.recovered = false;
-  newTurn(sheet);
+  resetScene(sheet);
 }
 
 export function applyInterlude(sheet, stats, kind) {
@@ -79,6 +109,5 @@ export function applyInterlude(sheet, stats, kind) {
       sheet.scene.current = stats.currentDeterm <= stats.maxDeterm ? null : stats.currentDeterm;
     }
   }
-  sheet.scene.recovered = false;
-  newTurn(sheet);
+  resetScene(sheet);
 }

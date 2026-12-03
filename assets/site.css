@@ -669,4 +669,8 @@ p + p{margin-top:.48rem}
 .manual-rule h3,.manual-chapter .manual-rule h3{font:800 1.28rem/1.2 var(--display);margin:0 0 .3rem}
 .manual-rule p{margin:0 0 .35rem;line-height:1.55}
 .manual-rule small{font-size:.83rem;color:var(--muted)}
+.combat-log{display:grid;gap:.3rem;margin:.8rem 0 0;padding-left:1.35rem;overflow-wrap:anywhere}
+#combat-form .button-row,#editor-scene-form button,#mesa-do-editor details{margin-top:.75rem}
+#mesa-do-editor progress{display:block;width:100%;margin:.3rem 0;accent-color:var(--gold)}
+#catastrophe-fields[hidden],#rescue-collateral[hidden]{display:none}
 @media(max-width:640px){.manual-reference-grid{grid-template-columns:minmax(0,1fr)}}
