@@ -11,16 +11,17 @@ import {
   recoverChoices, recoverDetermination, setCurrentDetermination,
 } from './play.mjs';
 import { beginCombatRound, beginCombatTurn, boostInitiative, combatValues, receiveDamage, recordAction, recordPlay, rollAttack, rollAttribute, useAlmost } from './combat.mjs';
-import { hasTrait, obtainGadget, startSheetEdition, useCombatAbility, useGadget } from './combat-abilities.mjs';
-import { combatDialog, gadgetDialog } from './combat-view.mjs';
-import { normalizeEditorScene, resolveEditorScene } from './editor-scenes.mjs';
+import { combatAbilities, hasTrait, obtainGadget, startSheetEdition, useCombatAbility, useGadget } from './combat-abilities.mjs';
+import { combatDialog, gadgetDialog, playCorrectionFields } from './combat-view.mjs';
+import { normalizeEditorScene, resolveEditorScene, reviseEditorScene } from './editor-scenes.mjs';
+import { editorSceneFields } from './editor-view.mjs';
 import { archiveView, collections, libraryRows, printableSheet, sheetView, tabs } from './sheet-view.mjs';
 import { createBackup, loadCrisisEdition, loadWorkspace, parseBackup, saveWorkspace } from './storage.mjs';
 import { button, esc, external, icon } from './ui.mjs';
 import { footer, header, homeView, randomPool, randomView, roletasView, sourcesView } from './views.mjs';
 import { crisisResult, manualView } from './manual.mjs';
 import { masterManual } from './master-manual.generated.mjs';
-import { checkCrisis, nextCrisisEdition, rollCrisis } from './crisis.mjs';
+import { checkCrisis, nextCrisisEdition, normalizeCrisisEdition, resetCrisisEdition, rollCrisis } from './crisis.mjs';
 import { drawWheel, rotationFor } from './wheel.mjs';
 
 const main = document.querySelector('#conteudo');
@@ -44,6 +45,17 @@ workspace.draft = normalizeDraft(workspace.draft);
 const random = { category: 'all', result: '', archive: 'recent' };
 const state = { tab: 'tier', busy: false, animation: null, modal: null, saved: true, dialogFocus: null, crisis: [] };
 workspace.crisisEdition ??= loadCrisisEdition();
+const undos = new Map();
+const canUndo = (scope) => Boolean(undos.get(scope)?.valid());
+
+function saveChange(key, next) {
+  const previous = workspace[key];
+  if (next === previous) return;
+  workspace[key] = next;
+  undos.set(key, { valid: () => workspace[key] === next, restore: () => { workspace[key] = previous; } });
+  if (!persist()) toast('O navegador não conseguiu salvar a alteração.');
+  render();
+}
 
 function route() {
   const path = location.pathname.replace(/\/$/, '') || '/';
@@ -58,7 +70,8 @@ function currentSheet() {
 function render() {
   const path = route();
   wheelObserver?.disconnect();
-  const showStatuses = main.querySelector('.status-options')?.open;
+  const disclosures = new Map([...main.querySelectorAll('details[data-disclosure]')]
+    .map((item) => [item.dataset.disclosure, item.open]));
   document.title = titles[path];
   document.querySelector('link[rel="canonical"]').href = canonicalUrl(path);
   if (topbar.dataset.path !== path) {
@@ -66,25 +79,27 @@ function render() {
     topbar.dataset.path = path;
   }
   document.querySelector('#footer').innerHTML = footer();
-  if (path === '/random') main.innerHTML = randomView(workspace, random);
+  if (path === '/random') main.innerHTML = randomView(workspace, random, canUndo('history'), canUndo('bookmarks'));
   else if (path === '/roletas') {
-    main.innerHTML = roletasView(workspace.draft);
+    main.innerHTML = roletasView(workspace.draft, canUndo('draft'));
     redrawWheel();
     wheelObserver?.observe(main.querySelector('.wheel-wrap'));
   } else if (path === '/fichas') {
     const sheet = currentSheet();
-    main.innerHTML = sheet ? sheetView(sheet, state.tab, workspace.crisisEdition.locked) : archiveView(workspace);
+    main.innerHTML = sheet ? sheetView(sheet, state.tab, workspace.crisisEdition.locked, canUndo('sheet:' + sheet.id)) :
+      archiveView(workspace, canUndo('deletedSheet'));
     if (sheet && !state.saved) saveLabel();
-    if (showStatuses && sheet) {
-      const disclosure = main.querySelector('.status-options');
-      if (disclosure) disclosure.open = true;
-    }
   } else if (path === '/manual') {
     const full = new URLSearchParams(location.search).get('leitura') === 'completa';
-    main.innerHTML = manualView(state.crisis, workspace.crisisEdition, full ? masterManual : null, workspace.editorScenes);
+    main.innerHTML = manualView(state.crisis, workspace.crisisEdition, full ? masterManual : null, workspace.editorScenes, {
+      crisis: canUndo('crisisEdition'), editor: canUndo('editorScenes'),
+    });
   }
   else if (path === '/fontes') main.innerHTML = sourcesView();
   else main.innerHTML = homeView(workspace);
+  for (const item of main.querySelectorAll('details[data-disclosure]')) {
+    if (disclosures.has(item.dataset.disclosure)) item.open = disclosures.get(item.dataset.disclosure);
+  }
   if (location.origin === legacyOrigin && hasWorkspaceData(workspace)) {
     main.insertAdjacentHTML('afterbegin', '<section class="address-notice panel"><div><strong>Novo endereço da Torre de Vigilância</strong>' +
       '<p>Copie suas fichas, seus salvos e o rascunho para continuar no endereço principal.</p></div><div class="button-row">' +
@@ -179,13 +194,25 @@ function openSheet(id) {
   navigate('/fichas?heroi=' + encodeURIComponent(id));
 }
 
-function updateSheet(mutator, fullRender = true) {
+function updateSheet(mutator, fullRender = true, undo = false, priorCrisis = workspace.crisisEdition) {
   const sheet = currentSheet();
   if (!sheet) return;
   const next = structuredClone(sheet);
   mutator(next);
   next.updatedAt = new Date().toISOString();
-  workspace.characters[workspace.characters.indexOf(sheet)] = normalizeSheet(next);
+  const saved = normalizeSheet(next);
+  workspace.characters[workspace.characters.indexOf(sheet)] = saved;
+  if (undo) {
+    const currentCrisis = workspace.crisisEdition;
+    const changedCrisis = priorCrisis !== currentCrisis;
+    undos.set('sheet:' + sheet.id, {
+      valid: () => workspace.characters.includes(saved) && (!changedCrisis || workspace.crisisEdition === currentCrisis),
+      restore: () => {
+        workspace.characters[workspace.characters.indexOf(saved)] = { ...sheet, updatedAt: new Date().toISOString() };
+        if (changedCrisis) workspace.crisisEdition = priorCrisis;
+      },
+    });
+  }
   persist();
   if (fullRender) render();
   else updateInline(currentSheet());
@@ -193,6 +220,9 @@ function updateSheet(mutator, fullRender = true) {
 
 function updateInline(sheet) {
   const stats = calculate(sheet);
+  const scope = 'sheet:' + sheet.id;
+  const undo = main.querySelector('[data-action="undo"][data-scope="' + CSS.escape(scope) + '"]');
+  if (undo && !canUndo(scope)) undo.hidden = true;
   const title = document.querySelector('#sheet-title');
   if (title) title.textContent = sheet.name || 'Novo herói';
   const number = (value) => Number.isInteger(value) ? String(value) : value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -235,9 +265,7 @@ function makeDraw() {
   if (!pool.length) return;
   const item = pick(pool);
   random.result = item.id;
-  workspace.history = [item.id, ...workspace.history.filter((id) => id !== item.id)].slice(0, 30);
-  persist();
-  render();
+  saveChange('history', [item.id, ...workspace.history.filter((id) => id !== item.id)].slice(0, 30));
   revealResult();
 }
 
@@ -264,9 +292,7 @@ dialog.addEventListener('close', () => {
 });
 
 function setDraft(next) {
-  workspace.draft = normalizeDraft(next);
-  persist();
-  render();
+  saveChange('draft', normalizeDraft(next));
 }
 
 function changeDraft(field, value) {
@@ -461,7 +487,7 @@ async function importPortrait(file) {
     const data = canvas.toDataURL('image/webp', .82);
     bitmap.close();
     if (activeId !== currentSheet()?.id) return;
-    updateSheet((sheet) => { sheet.portrait = data; });
+    updateSheet((sheet) => { sheet.portrait = data; }, true, true);
     if (!state.saved) toast('O retrato foi carregado, mas o armazenamento está cheio. Exporte a ficha.');
   } catch (error) { toast(error.message || 'Não foi possível abrir o retrato.'); }
 }
@@ -482,7 +508,7 @@ function stepTracker(data) {
       sheet.scene[key] = integer(sheet.scene[key] + delta, 0, key === 'actions' ? actionsForTurn(sheet) : 999);
       if (key === 'actions' && delta < 0) sheet.scene.actionTaken = true;
     }
-  });
+  }, true, true);
   main.querySelector('[data-key="' + CSS.escape(key) + '"][data-delta="' + delta + '"]')?.focus({ preventScroll: true });
 }
 
@@ -541,19 +567,21 @@ function showSheetStep(id) {
   picker?.focus({ preventScroll: true });
 }
 
-function applyPlay(change) {
+function applyPlay(change, correction = false) {
   const sheet = currentSheet();
-  if (!sheet || state.tab !== 'play' || sheetIssues(sheet).length) return false;
+  if (!sheet || (!correction && (state.tab !== 'play' || sheetIssues(sheet).length))) return false;
   const next = structuredClone(sheet);
+  const priorCrisis = workspace.crisisEdition;
   const stats = combatValues(next);
   if (change(next, stats) === false) return false;
-  updateSheet((saved) => { saved.scene = next.scene; });
+  updateSheet((saved) => { saved.scene = next.scene; }, true, true, priorCrisis);
   return true;
 }
 
 const combatTitles = {
   attack: 'Rolar Ataque', damage: 'Receber Dano', test: 'Rolar Teste', pocket: 'Obter Apetrecho',
   plot: 'Gastar Ponto de Roteiro', edition: 'Iniciar Edição nesta ficha', action: 'Registrar Ação', initiative: 'Aumentar Iniciativa',
+  correct: 'Corrigir valores e usos', reset: 'Limpar estado de mesa',
 };
 const reviravoltas = ['Queridinho do Roteiro', 'Armadura de Roteiro', 'Reescrever o Roteiro', 'Aumento de Poder', 'Introduzir um Fato'];
 
@@ -562,6 +590,8 @@ function openCombatDialog({ id }) {
   if (!sheet || !Object.hasOwn(combatTitles, id)) return;
   let fields;
   if (id === 'pocket') fields = gadgetDialog(sheet);
+  else if (id === 'correct') fields = playCorrectionFields(sheet, combatValues(sheet));
+  else if (id === 'reset') fields = '<p>Volta ao estado inicial da mesa e limpa os registros de jogo, os efeitos e os Apetrechos obtidos. Os dados de criação e as anotações da ficha são preservados.</p>';
   else if (id === 'edition') fields = '<p>Zera os Pontos de Roteiro desta ficha e repõe os Apetrechos e as habilidades por Edição.</p>';
   else if (id === 'plot') fields = '<label class="field">Reviravolta<select name="id">' +
     reviravoltas.map((name) => '<option>' + name + '</option>').join('') + '</select></label>' +
@@ -592,13 +622,37 @@ const combatOperations = {
     attack: data.has('attack'), reaction: data.has('reaction'), power: data.has('power'),
   }),
   initiative: (sheet, stats, data) => boostInitiative(sheet, stats, Number(data.get('det'))),
+  correct: (sheet, stats, data) => {
+    const { scene } = sheet;
+    for (const field of ['current', 'points', 'actions', 'attackCount', 'recoveryActions', 'initiativeBoost', 'lastTest']) {
+      scene[field] = Number(data.get(field));
+    }
+    for (const field of ['reacted', 'recovered', 'actionTaken', 'giant', 'brace', 'immortalUsed', 'immortalPending']) {
+      scene[field] = data.has(field);
+    }
+    const marked = integer(data.get('conditions'), 0, sheet.extraConditions + conditions.length);
+    scene.extraMarked = Math.min(marked, sheet.extraConditions);
+    scene.conditions = conditions.slice(0, Math.max(0, marked - sheet.extraConditions));
+    scene.actions = Math.min(scene.actions, actionsForTurn(sheet));
+    scene.recoveryTurn = scene.recoveryActions > 0;
+    if (!scene.conditions.includes('K.O.')) scene.immortalPending = false;
+    if (scene.immortalPending) scene.immortalUsed = false;
+    scene.immortalOffered = scene.conditions.includes('K.O.') && !scene.immortalUsed && hasTrait(sheet, stats, 'imortal');
+    const usage = combatAbilities(sheet, stats).filter(({ use }) => use);
+    if (hasTrait(sheet, stats, 'apetrechos-de-bolso')) usage.push({ id: 'pocket', use: 'sceneUses' });
+    for (const { id, use } of usage) {
+      scene[use] = scene[use].filter((used) => used !== id);
+      if (data.has(use + '-' + id)) scene[use].push(id);
+    }
+  },
+  reset: (sheet) => { sheet.scene = normalizeSheet({ id: sheet.id }).scene; },
   edition: startSheetEdition,
   plot: (sheet, stats, data) => {
     const { crisisEdition } = workspace;
     const name = data.get('id');
     if (!sheet.scene.points || crisisEdition.locked || !reviravoltas.includes(name)) return false;
     sheet.scene.points--;
-    if (data.has('eligible')) crisisEdition.pending++;
+    if (data.has('eligible')) workspace.crisisEdition = { ...crisisEdition, pending: crisisEdition.pending + 1 };
     recordPlay(sheet, name + ' · 1 Ponto de Roteiro' + (data.has('eligible') ? ' · conta para a Crise' : ' · isento de Crise'));
     return true;
   },
@@ -607,18 +661,33 @@ const combatOperations = {
 document.addEventListener('submit', (event) => {
   const form = event.target;
   const formId = form.getAttribute('id');
-  if (formId === 'editor-scene-form') {
+  if (['editor-scene-form', 'editor-scene-edit'].includes(formId)) {
     event.preventDefault();
     const data = new FormData(form);
-    const scene = normalizeEditorScene({
+    const changes = {
       title: data.get('title'), consequence: data.get('consequence'), size: data.get('size'), integrity: data.get('integrity'),
       catastrophe: data.get('kind') === 'catastrophe', target: data.get('target'), disaster: data.get('disaster'),
       impact: data.get('impact'), collateral: data.has('collateral'),
-    });
-    if (!scene.title || !scene.consequence) return;
-    workspace.editorScenes.unshift(scene);
-    if (!persist()) toast('O navegador não conseguiu salvar a Cena.');
-    render();
+    };
+    if (formId === 'editor-scene-edit') {
+      const before = workspace.editorScenes.find((item) => item.id === form.dataset.scene);
+      if (!before || !changes.title.trim()) return;
+      const after = reviseEditorScene(before, { ...changes, clock: data.get('clock'), result: data.get('result') });
+      dialog.close();
+      saveChange('editorScenes', workspace.editorScenes.map((item) => item === before ? after : item));
+    } else {
+      const scene = normalizeEditorScene(changes);
+      if (scene.title) saveChange('editorScenes', [scene, ...workspace.editorScenes]);
+    }
+    return;
+  }
+  if (formId === 'crisis-edit') {
+    event.preventDefault();
+    const fields = new FormData(form);
+    dialog.close();
+    saveChange('crisisEdition', normalizeCrisisEdition({
+      ...workspace.crisisEdition, total: Number(fields.get('total')), pending: Number(fields.get('pending')), locked: fields.has('locked'),
+    }));
     return;
   }
   if (formId !== 'combat-form') return;
@@ -627,7 +696,7 @@ document.addEventListener('submit', (event) => {
   if (!operation || !form.reportValidity()) return;
   const data = new FormData(form);
   try {
-    if (applyPlay((sheet, stats) => operation(sheet, stats, data))) dialog.close();
+    if (applyPlay((sheet, stats) => operation(sheet, stats, data), ['correct', 'reset'].includes(form.dataset.kind))) dialog.close();
     else toast('Confira as Ações, a Determinação e os usos disponíveis.');
   } catch {
     toast('A operação não pôde ser concluída. Confira o histórico antes de repetir.');
@@ -635,12 +704,46 @@ document.addEventListener('submit', (event) => {
 });
 
 const actions = {
-  'editor-scene': ({ id, value }) => {
-    const index = workspace.editorScenes.findIndex((scene) => scene.id === id);
-    if (index < 0) return;
-    workspace.editorScenes[index] = resolveEditorScene(workspace.editorScenes[index], value);
-    if (!persist()) toast('O navegador não conseguiu salvar a Cena.');
+  undo: ({ scope }) => {
+    if (!canUndo(scope)) return;
+    const entry = undos.get(scope);
+    undos.delete(scope);
+    entry.restore();
+    if (!persist()) toast('O navegador não conseguiu salvar a restauração.');
+    else toast('Alteração desfeita.');
     render();
+  },
+  'editor-scene': ({ id, value }) => {
+    const scene = workspace.editorScenes.find((item) => item.id === id);
+    if (!scene) return;
+    if (value === 'editar') {
+      openDialog('Editar Cena', '<form id="editor-scene-edit" data-scene="' + esc(id) + '">' + editorSceneFields(scene) +
+        '<div class="button-row"><button type="submit" class="btn primary">Salvar Cena</button></div></form>');
+    } else if (value === 'excluir') {
+      saveChange('editorScenes', workspace.editorScenes.filter((item) => item !== scene));
+    } else {
+      const next = resolveEditorScene(scene, value);
+      if (next !== scene) saveChange('editorScenes', workspace.editorScenes.map((item) => item === scene ? next : item));
+    }
+  },
+  'edit-crisis': () => {
+    const { total, pending, locked } = workspace.crisisEdition;
+    openDialog('Editar contagem e Crise', '<form id="crisis-edit"><div class="form-grid two">' +
+      '<label class="field">Pontos já checados nesta Edição<input type="number" min="0" required name="total" value="' + total + '"></label>' +
+      '<label class="field">Pontos pendentes desta Cena<input type="number" min="0" required name="pending" value="' + pending + '"></label></div>' +
+      '<label class="checkbox"><input type="checkbox" name="locked"' + (locked ? ' checked' : '') + '> Crise ativa</label>' +
+      '<p class="fine muted">Ajusta o contador da mesa. O saldo registrado em cada ficha pode ser corrigido no painel Em jogo.</p>' +
+      '<div class="button-row"><button type="submit" class="btn primary">Salvar ajustes</button></div></form>');
+  },
+  'reset-crisis': () => saveChange('crisisEdition', resetCrisisEdition(workspace.crisisEdition)),
+  'remove-crisis-log': ({ index }) => saveChange('crisisEdition', {
+    ...workspace.crisisEdition, log: workspace.crisisEdition.log.filter((_, i) => i !== Number(index)),
+  }),
+  'clear-crisis-log': () => saveChange('crisisEdition', { ...workspace.crisisEdition, log: [] }),
+  'clear-direct-crisis': () => {
+    state.crisis = [];
+    main.querySelector('#crisis-result').replaceChildren();
+    main.querySelector('[data-action="clear-direct-crisis"]').hidden = true;
   },
   'check-crisis': () => {
     const spent = main.querySelector('#crisis-spent');
@@ -648,9 +751,7 @@ const actions = {
     try {
       const updated = checkCrisis(workspace.crisisEdition, Number(spent.value));
       if (updated === workspace.crisisEdition) return;
-      workspace.crisisEdition = updated;
-      if (!persist()) toast('O navegador não conseguiu salvar a checagem.');
-      render();
+      saveChange('crisisEdition', updated);
       const focus = updated.locked ? '[data-action="next-crisis-edition"]' : '#crisis-spent';
       main.querySelector(focus)?.focus({ preventScroll: true });
     } catch {
@@ -658,9 +759,7 @@ const actions = {
     }
   },
   'next-crisis-edition': () => {
-    workspace.crisisEdition = nextCrisisEdition(workspace.crisisEdition);
-    if (!persist()) toast('O navegador não conseguiu salvar a nova Edição.');
-    render();
+    saveChange('crisisEdition', nextCrisisEdition(workspace.crisisEdition));
     main.querySelector('#crisis-spent')?.focus({ preventScroll: true });
   },
   'roll-crisis': () => {
@@ -669,6 +768,7 @@ const actions = {
     try {
       state.crisis = rollCrisis();
       output.innerHTML = crisisResult(state.crisis);
+      main.querySelector('[data-action="clear-direct-crisis"]').hidden = false;
     } catch {
       toast('O navegador não disponibilizou a fonte aleatória. Faça a rolagem com um d20 na mesa.');
     }
@@ -691,20 +791,25 @@ const actions = {
   },
   'random-archive': ({ id }) => { random.archive = id; render(); },
   'random-show': ({ id }) => { if (dcById[id]) { random.result = id; render(); revealResult(); } },
+  'clear-random-result': () => { random.result = ''; render(); },
+  'remove-random-entry': ({ id }) => {
+    const key = random.archive === 'saved' ? 'bookmarks' : 'history';
+    saveChange(key, workspace[key].filter((item) => item !== id));
+  },
+  'clear-random-archive': () => saveChange(random.archive === 'saved' ? 'bookmarks' : 'history', []),
   'use-reference': ({ id }) => {
-    workspace.draft.ref = id;
-    persist();
+    saveChange('draft', normalizeDraft({ ...workspace.draft, ref: id }));
     navigate('/roletas');
   },
   bookmark: ({ id }) => {
     const saved = workspace.bookmarks.includes(id);
-    workspace.bookmarks = saved ? workspace.bookmarks.filter((key) => key !== id) : [id, ...workspace.bookmarks];
-    persist();
-    render();
+    saveChange('bookmarks', saved ? workspace.bookmarks.filter((key) => key !== id) : [id, ...workspace.bookmarks]);
     toast(saved ? 'Referência removida dos salvos.' : 'Referência salva.');
   },
   stage: ({ id }) => {
-    setDraft({ ...workspace.draft, active: id });
+    workspace.draft.active = id;
+    persist();
+    render();
     main.querySelector('#wheel-heading')?.focus({ preventScroll: true });
   },
   'next-stage': () => {
@@ -712,7 +817,9 @@ const actions = {
     const next = stages.slice(index + 1).find((item) => !workspace.draft.picks[item.id]) ??
       stages.find((item) => !workspace.draft.picks[item.id]);
     if (!next) return;
-    setDraft({ ...workspace.draft, active: next.id });
+    workspace.draft.active = next.id;
+    persist();
+    render();
     main.querySelector('#wheel-heading')?.focus({ preventScroll: true });
   },
   lock: ({ id }) => {
@@ -722,6 +829,12 @@ const actions = {
     setDraft({ ...draft, locks });
   },
   'clear-reference': () => setDraft({ ...workspace.draft, ref: '' }),
+  'clear-stage': ({ id }) => {
+    if (!Object.hasOwn(workspace.draft.picks, id)) return;
+    const picks = { ...workspace.draft.picks };
+    delete picks[id];
+    setDraft({ ...workspace.draft, picks });
+  },
   'reset-concept': () => {
     setDraft({ ...workspace.draft, active: 'origin', picks: {}, locks: [] });
     main.querySelector('#wheel-heading')?.focus({ preventScroll: true });
@@ -752,10 +865,18 @@ const actions = {
     updateSheet((sheet) => {
       sheet[list] = sheet[list].filter((row) => row.id !== id);
       if (list === 'powers' && !calculate(sheet).powerRows.some((item) => item.key === sheet.freePower)) sheet.freePower = '';
-    });
+    }, true, true);
   },
   portrait: () => chooseFile('image/jpeg,image/png,image/webp,image/gif', importPortrait),
-  'remove-portrait': () => updateSheet((sheet) => { sheet.portrait = ''; }),
+  'remove-portrait': () => updateSheet((sheet) => { sheet.portrait = ''; }, true, true),
+  'remove-sheet-reference': ({ id }) => updateSheet((sheet) => {
+    sheet.inspiration = sheet.inspiration.filter((item) => item !== id);
+  }, true, true),
+  'clear-personal-limit': () => updateSheet((sheet) => {
+    sheet.limitName = '';
+    sheet.limitType = '';
+    sheet.limitNote = '';
+  }, true, true),
   'import-sheet': () => chooseFile('.json,application/json', importFile),
   'export-all': () => downloadJson(workspace.characters, 'torre-de-vigilancia-fichas'),
   'export-one': () => {
@@ -779,6 +900,10 @@ const actions = {
     const sheet = currentSheet();
     if (!sheet) return;
     workspace.characters = workspace.characters.filter((item) => item.id !== sheet.id);
+    undos.set('deletedSheet', {
+      valid: () => !workspace.characters.some((item) => item.id === sheet.id),
+      restore: () => { workspace.characters.unshift({ ...sheet, updatedAt: new Date().toISOString() }); },
+    });
     workspace.activeId = '';
     persist();
     navigate('/fichas', true);
@@ -795,10 +920,23 @@ const actions = {
   'combat-round': () => applyPlay(beginCombatRound),
   'combat-ability': ({ id }) => applyPlay((sheet, stats) => useCombatAbility(sheet, stats, id)),
   'combat-gadget': ({ id }) => applyPlay((sheet, stats) => useGadget(sheet, stats, id)),
+  'drop-gadget': ({ id }) => applyPlay((sheet) => {
+    sheet.scene.pocket = sheet.scene.pocket.filter((item) => item !== id);
+  }),
+  'clear-combat-log': () => applyPlay((sheet) => { sheet.scene.log = []; }),
+  'remove-combat-log': ({ index }) => applyPlay((sheet) => {
+    sheet.scene.log = sheet.scene.log.filter((_, i) => i !== Number(index));
+  }),
+  'clear-statuses': () => applyPlay((sheet) => {
+    sheet.scene.statuses = [];
+    sheet.scene.status = '';
+    sheet.scene.confusion = 0;
+  }),
+  'clear-conditions': () => applyPlay((sheet) => markConditions(sheet, 0)),
   'combat-almost': () => applyPlay(useAlmost),
   'combat-immortal': () => applyPlay((sheet) => {
     if (!sheet.scene.immortalOffered || !sheet.scene.conditions.includes('K.O.')) return false;
-    sheet.scene.immortalPending = true;
+    sheet.scene.immortalPending = !sheet.scene.immortalPending;
   }),
   recover: openRecovery,
   'roll-recovery': () => {
@@ -813,15 +951,15 @@ const actions = {
     const result = structuredClone(form.sheet);
     if (!recoverDetermination(result, form.stats, form.count, form.total)) return;
     dialog.close();
-    updateSheet((sheet) => { sheet.scene = result.scene; });
+    updateSheet((sheet) => { sheet.scene = result.scene; }, true, true);
     toast('Recuperação aplicada.');
   },
-  'end-scene': () => { updateSheet(finishScene); toast('Cena encerrada.'); },
+  'end-scene': () => { if (applyPlay(finishScene)) toast('Cena encerrada.'); },
   interlude: openInterlude,
   'apply-interlude': ({ id }) => {
     if (!['completo', 'interrompido', 'cura'].includes(id)) return;
     dialog.close();
-    updateSheet((sheet) => applyInterlude(sheet, calculate(sheet), id));
+    applyPlay((sheet) => applyInterlude(sheet, calculate(sheet), id));
     toast('Interlúdio registrado.');
   },
 };
@@ -977,10 +1115,10 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const control = event.target;
-  if (control.name === 'kind' && control.form?.id === 'editor-scene-form') {
+  if (control.name === 'kind' && ['editor-scene-form', 'editor-scene-edit'].includes(control.form?.id)) {
     const catastrophe = control.value === 'catastrophe';
-    main.querySelector('#catastrophe-fields').hidden = !catastrophe;
-    main.querySelector('#rescue-collateral').hidden = catastrophe;
+    control.form.querySelector('[data-catastrophe-fields]').hidden = !catastrophe;
+    control.form.querySelector('[data-rescue-collateral]').hidden = catastrophe;
     return;
   }
   if (control.id === 'sheet-step') showSheetStep(control.value);
@@ -1004,7 +1142,7 @@ document.addEventListener('change', (event) => {
   } else if (control.dataset.condition) {
     const condition = control.dataset.condition;
     if (!conditions.includes(condition)) return;
-    updateSheet((sheet) => conditionAt(sheet, condition, control.checked));
+    applyPlay((sheet) => conditionAt(sheet, condition, control.checked));
     main.querySelector('[data-condition="' + CSS.escape(condition) + '"]')?.focus({ preventScroll: true });
   } else if (statuses.includes(control.dataset.status)) {
     const status = control.dataset.status;
@@ -1020,7 +1158,7 @@ document.addEventListener('change', (event) => {
       toast('Moral de Aço torna o herói imune a Assustado.');
       return;
     }
-    updateSheet((sheet) => {
+    applyPlay((sheet) => {
       const set = new Set(sheet.scene.statuses);
       if (control.checked) set.add(status);
       else set.delete(status);
@@ -1029,6 +1167,13 @@ document.addEventListener('change', (event) => {
     });
     main.querySelector('[data-status="' + CSS.escape(status) + '"]')?.focus({ preventScroll: true });
   }
+});
+
+document.addEventListener('reset', (event) => {
+  const form = event.target;
+  if (form.id !== 'editor-scene-form') return;
+  form.querySelector('[data-catastrophe-fields]').hidden = true;
+  form.querySelector('[data-rescue-collateral]').hidden = false;
 });
 
 window.addEventListener('popstate', () => {

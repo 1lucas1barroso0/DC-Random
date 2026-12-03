@@ -56,6 +56,31 @@ export function combatDialog(kind, sheet, base) {
     '<p class="fine muted">Escolha a Tensão com o Editor. Ferido e os Status ligados ao Atributo entram no cálculo.</p>';
 }
 
+export function playCorrectionFields(sheet, stats) {
+  const { scene } = sheet;
+  const used = [...new Map(combatAbilities(sheet, stats).filter(({ use }) => use)
+    .map(({ id, name, use }) => [id, { id, name, use }])).values()];
+  if (hasTrait(sheet, stats, 'apetrechos-de-bolso')) used.push({ id: 'pocket', name: 'Apetrechos de Bolso', use: 'sceneUses' });
+  return '<div class="form-grid two">' +
+    numeric('Determinação atual', 'current', stats.currentDeterm, 0, 100000) +
+    numeric('Pontos de Roteiro', 'points', scene.points, 0, 999) +
+    numeric('Ações disponíveis', 'actions', scene.actions, 0, 3) +
+    numeric('Caixas de Condição marcadas', 'conditions', scene.extraMarked + scene.conditions.length, 0, sheet.extraConditions + 3) +
+    numeric('Ataques que contam neste Turno', 'attackCount', scene.attackCount, 0, 30) +
+    numeric('Ações gastas em Recuperar-se neste Turno', 'recoveryActions', scene.recoveryActions, 0, 3) +
+    numeric('Ajuste de Iniciativa da Cena', 'initiativeBoost', scene.initiativeBoost, 0, 100000) +
+    numeric('DET para Quase! (0 cancela)', 'lastTest', scene.lastTest, 0, 9) + '</div>' +
+    '<div class="form-grid two">' + check('reacted', 'Reação usada nesta Rodada', scene.reacted) +
+    check('recovered', 'Recuperar-se usado nesta Cena', scene.recovered) +
+    check('actionTaken', 'Primeira Ação da Cena já realizada', scene.actionTaken) +
+    (stats.powerGrade('forma-gigante') ? check('giant', 'Gigantificação ativa', scene.giant) : '') +
+    (stats.powerGrade('resistencia-aprimorada') ? check('brace', 'Aguentar o Tranco ativo', scene.brace) : '') +
+    (hasTrait(sheet, stats, 'imortal') ? check('immortalUsed', 'Retorno de Imortal indisponível nesta Edição', scene.immortalUsed) +
+      check('immortalPending', 'Retorno de Imortal marcado para a próxima Rodada', scene.immortalPending) : '') + '</div>' +
+    (used.length ? '<fieldset class="control-list"><legend>Habilidades com uso já registrado</legend>' +
+      used.map(({ id, name, use }) => check(use + '-' + id, esc(name), scene[use].includes(id))).join('') + '</fieldset>' : '');
+}
+
 export function combatPanel(sheet, base) {
   const stats = combatValues(sheet, base);
   const available = actionsForTurn(sheet) > 0;
@@ -89,11 +114,15 @@ export function combatPanel(sheet, base) {
     button('Aumentar Iniciativa', 'combat-dialog', null, 'btn', 'data-id="initiative"') : '';
   const almost = sheet.scene.lastTest && sheet.scene.lastTest <= stats.currentDeterm && available ?
     button('Quase! · ' + sheet.scene.lastTest + ' DET', 'combat-almost', 'plus', 'btn') : '';
-  const immortal = sheet.scene.immortalPending ? '<p class="fine">Imortal · retorno previsto na próxima Rodada.</p>' :
+  const immortal = sheet.scene.immortalPending ? '<p class="fine">Imortal · retorno previsto na próxima Rodada.</p>' +
+    button('Cancelar retorno de Imortal', 'combat-immortal', 'x', 'btn subtle') :
     sheet.scene.immortalOffered && sheet.scene.conditions.includes('K.O.') ?
       button('Escolher retorno de Imortal', 'combat-immortal', 'plus', 'btn') : '';
-  const log = sheet.scene.log.length ? '<ol class="combat-log" aria-label="Últimas ações e rolagens">' +
-    sheet.scene.log.map((entry) => '<li>' + esc(entry) + '</li>').join('') + '</ol>' : '';
+  const log = sheet.scene.log.length ? '<details data-disclosure="log-' + esc(sheet.id) +
+    '" open><summary>Últimas ações e rolagens</summary><ol class="combat-log">' +
+    sheet.scene.log.map((entry, index) => '<li>' + esc(entry) + ' ' +
+      button('Excluir registro', 'remove-combat-log', 'x', 'btn subtle compact', 'data-index="' + index + '"') + '</li>').join('') +
+    '</ol>' + button('Limpar histórico de jogo', 'clear-combat-log', 'trash', 'btn') + '</details>' : '';
   return section('Combate e Testes', '', turns + facts + details + boost + almost + immortal + log, 'target');
 }
 
@@ -113,7 +142,10 @@ export function gadgetPanel(sheet, stats, tracker) {
     return '<div>' + tracker(equipmentById[key].name, 'use:' + id, uses, 'Usos restantes', 0, 3) +
       button('Usar · 1 Ação', 'combat-gadget', null, 'btn', 'data-id="' + esc(id) + '"' +
         (uses && sheet.scene.actions && actionsForTurn(sheet) ? '' : ' disabled')) +
-      '<p class="fine">' + esc(equipmentRules[equipmentById[key].name]?.[1] || '') + '</p></div>';
+      (id.startsWith('pocket:') ? button('Remover ' + equipmentById[key].name, 'drop-gadget', 'x', 'btn subtle compact',
+        'data-id="' + esc(key) + '"') : '') +
+      '<details data-disclosure="gadget-' + esc(id) + '" open><summary>Efeito</summary><p class="fine">' +
+      esc(equipmentRules[equipmentById[key].name]?.[1] || '') + '</p></details></div>';
   }).join('');
   return section('Apetrechos', 'Recarregam no início da Edição.', add + '<div class="track-grid">' + rows + '</div>', 'gem');
 }

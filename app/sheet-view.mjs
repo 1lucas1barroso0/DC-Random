@@ -33,11 +33,13 @@ export const collections = {
   attacks: { name: 'Ataques', singular: 'Ataque', index: {}, options: [], glyph: 'sword' },
 };
 
-export function archiveView(workspace) {
+export function archiveView(workspace, undoDelete = false) {
   const rows = workspace.characters.toSorted((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt));
   return pageHeading('Fichas de Herói', 'Crie, revise e acompanhe personagens de Justice League Unlimited RPG.', 'sheet', 'mint') +
     '<div class="archive-layout"><section class="panel archive-list"><div class="row-heading"><h2>Seu arquivo</h2>' +
     button('Nova ficha', 'new-sheet', 'plus', 'btn primary') + '</div>' +
+    (undoDelete ? '<div class="button-row">' +
+      button('Restaurar ficha excluída', 'undo', 'history', 'btn compact', 'data-scope="deletedSheet"') + '</div>' : '') +
     (rows.length ? '<div class="mini-list">' + rows.map(inlineSheet).join('') + '</div>' :
       '<div class="archive-empty"><div class="empty-icon">' + icon('sheet') + '</div><h3>Quem vai atender ao chamado?</h3><p>Crie uma ficha em branco ou parta de um conceito das roletas.</p>' +
       link('Ir para DC Roletas', '/roletas', 'wheel', 'btn') + '</div>') +
@@ -86,8 +88,11 @@ function originBox(sheet) {
 function identityView(sheet) {
   const limitList = '<datalist id="limit-examples">' + limitationExamples.map((item) =>
     '<option value="' + esc(item.name) + '">' + esc(item.types.join(' ou ')) + '</option>').join('') + '</datalist>';
-  const referenceLinks = sheet.inspiration.map((id) => dcById[id]).filter(Boolean)
-    .map((item) => external(item.url, item.name, 'inline-link')).join('');
+  const referenceLinks = sheet.inspiration.filter((id) => dcById[id]).map((id) => {
+    const item = dcById[id];
+    return '<div class="button-row">' + external(item.url, item.name, 'inline-link') +
+      button('Remover referência', 'remove-sheet-reference', 'x', 'btn subtle compact', 'data-id="' + esc(id) + '"') + '</div>';
+  }).join('');
   const artField = '<div class="portrait-edit"><div class="portrait ' + (sheet.portrait ? 'has-portrait' : '') + '">' +
     (sheet.portrait ? '<img src="' + esc(sheet.portrait) + '" alt="Retrato do herói">' : icon('person')) +
     '</div><div><p class="fine muted">Retrato opcional do personagem.</p><div class="button-row">' +
@@ -101,6 +106,8 @@ function identityView(sheet) {
       '<div class="form-grid two">' + input('Limitação pessoal', 'limitName', sheet.limitName, 'list="limit-examples" placeholder="Escolha um exemplo ou digite a sua"') + limitList +
       select('Tipo da Limitação', 'limitType', limitationTypes, sheet.limitType, 'Definir com o Editor') + '</div>' +
       textarea('Como a Limitação se manifesta', 'limitNote', sheet.limitNote, 'rows="2"') +
+      (sheet.limitName || sheet.limitType || sheet.limitNote ?
+        '<div class="button-row">' + button('Limpar Limitação pessoal', 'clear-personal-limit', 'x', 'btn compact') + '</div>' : '') +
       input('Motivação', 'mission', sheet.mission) +
       select('Tipo de missão', 'missionType', missionTypes, sheet.missionType, 'Opcional') +
       textarea('Conceito', 'concept', sheet.concept, 'rows="3"') +
@@ -311,7 +318,7 @@ function tracker(label, key, value, description, min = 0, max = 100000) {
     '</div><small>' + esc(description) + '</small></div>';
 }
 
-function playView(sheet, stats, crisisLocked) {
+function playView(sheet, stats, crisisLocked, undo) {
   const choices = recoverChoices(sheet, stats);
   let recoveryHint = '';
   if (sheet.scene.recovered) recoveryHint = 'Recuperação já usada nesta cena.';
@@ -333,6 +340,11 @@ function playView(sheet, stats, crisisLocked) {
     button('Gastar Ponto de Roteiro', 'combat-dialog', 'star', 'btn', 'data-id="plot"' +
       (sheet.scene.points && !crisisLocked ? '' : ' disabled')) +
     button('Iniciar Edição nesta ficha', 'combat-dialog', 'history', 'btn', 'data-id="edition"') + '</div>' +
+    '<details data-disclosure="manage-' + esc(sheet.id) + '"><summary>Gerenciar estado de mesa</summary><div class="button-row">' +
+    button('Corrigir valores e usos', 'combat-dialog', 'settings', 'btn', 'data-id="correct"') +
+    button('Limpar estado de mesa', 'combat-dialog', 'trash', 'btn', 'data-id="reset"') + '</div></details>' +
+    (undo ? '<div class="button-row">' +
+      button('Desfazer alteração da ficha', 'undo', 'history', 'btn', 'data-scope="sheet:' + esc(sheet.id) + '"') + '</div>' : '') +
     select('Tipo de Cena', 'scene.mode', [{ id: 'combate', name: 'Combate ou Teste comum' }, { id: 'resgate', name: 'Resgate' }], sheet.scene.mode) +
     (recoveryHint ? '<p class="fine muted">' + recoveryHint + '</p>' : '') +
     (recoveryPenalty ? '<p class="fine muted">Recuperar-se acrescentou −' + recoveryPenalty +
@@ -347,10 +359,14 @@ function playView(sheet, stats, crisisLocked) {
       '<label class="checkbox condition"><input type="checkbox" data-condition="' + esc(name) + '" ' +
       (sheet.scene.conditions.includes(name) ? 'checked' : '') + '> ' + esc(name) + '</label>').join('') + '</div>' +
       (active.length ? '<div class="badges">' + active.map((name) => badge(name + (name === 'Vulnerável' && automatic ? ' · sem Determinação' : ''), 'gold')).join('') + '</div>' : '') +
-      '<details class="row-disclosure status-options"><summary>Marcar Status · livro básico, pp. 216–217</summary><div class="status-grid">' +
+      '<details class="row-disclosure status-options" data-disclosure="status-' + esc(sheet.id) + '"><summary>Marcar Status · livro básico, pp. 216–217</summary><div class="status-grid">' +
       statuses.map((name) => '<label class="checkbox"><input type="checkbox" data-status="' + esc(name) + '"' +
         (sheet.scene.statuses.includes(name) ? ' checked' : '') + '> ' + esc(name) + '</label>').join('') + '</div></details>' +
       textarea('Outros efeitos e duração', 'scene.status', sheet.scene.status, 'rows="3"') +
+      (active.length || sheet.scene.status || sheet.scene.conditions.length || sheet.scene.extraMarked ?
+        '<div class="button-row">' +
+        (sheet.scene.statuses.length || sheet.scene.status ? button('Limpar Status e efeitos', 'clear-statuses', 'x', 'btn compact') : '') +
+        (sheet.scene.conditions.length || sheet.scene.extraMarked ? button('Limpar Condições', 'clear-conditions', 'x', 'btn compact') : '') + '</div>' : '') +
       (sheet.expansion ? tracker('Reputação do grupo', 'reputation', sign(sheet.scene.reputation), 'Vanguard Bay · de −3 a +3', -3, 3) : ''), 'shield') +
     gadgetPanel(sheet, stats, tracker) +
     section('Ataques e anotações', '', statStrip(stats) +
@@ -367,7 +383,9 @@ function reviewView(sheet, stats, issues) {
     (ready ? '<p>As verificações da ficha passaram. Confira com o Editor os efeitos que dependem da cena.</p>' :
       '<ul class="review-list">' + issues.map((value) => '<li class="warning">' + icon('alert') + esc(value) + '</li>').join('') + '</ul>') +
     '<div class="button-row">' + (ready ? button('Em jogo', 'sheet-tab', 'target', 'btn primary', 'data-id="play"') +
-      button('Imprimir ou salvar PDF', 'print', 'print', 'btn') : '') +
+      button('Imprimir ou salvar PDF', 'print', 'print', 'btn') :
+      button('Corrigir estado de mesa', 'combat-dialog', 'settings', 'btn', 'data-id="correct"') +
+      button('Limpar estado de mesa', 'combat-dialog', 'trash', 'btn', 'data-id="reset"')) +
     button(ready ? 'Exportar ficha JSON' : 'Exportar rascunho JSON', 'export-one', 'download', 'btn') +
     '<a href="/manual#criar" class="btn">Guia de criação</a></div>', 'check') +
     '<section class="panel visual-sheet" aria-label="Visualização da ficha">' + printableSheet(sheet, stats) + '</section>';
@@ -380,7 +398,7 @@ export function summary(stats) {
     '</strong></div>';
 }
 
-export function sheetView(sheet, tab, crisisLocked = false) {
+export function sheetView(sheet, tab, crisisLocked = false, undo = false) {
   const stats = calculate(sheet);
   const issues = sheetIssues(sheet, stats);
   if (tab === 'play' && issues.length) tab = 'review';
@@ -390,7 +408,7 @@ export function sheetView(sheet, tab, crisisLocked = false) {
     tier: () => tierView(sheet), origin: () => characterOriginView(sheet), archetype: () => archetypeView(sheet),
     stats: () => statsView(sheet, stats), powers: () => resourcesView(sheet, stats, true),
     resources: () => resourcesView(sheet, stats), identity: () => identityView(sheet),
-    review: () => reviewView(sheet, stats, issues), play: () => playView(sheet, stats, crisisLocked),
+    review: () => reviewView(sheet, stats, issues), play: () => playView(sheet, stats, crisisLocked, undo),
   }[id]();
   const go = (target, label, style) => button(label, 'sheet-tab', null, style, 'data-id="' + target + '"');
   const stepNav = '<div class="sheet-step-picker">' + '<label class="field"><span>Etapa da ficha</span><select id="sheet-step">' +
@@ -406,6 +424,7 @@ export function sheetView(sheet, tab, crisisLocked = false) {
     '<p class="eyebrow gold">FICHA DE HERÓI</p><h1 id="sheet-title">' + esc(sheet.name || 'Novo herói') + '</h1><p>' +
     ['Tier ' + sheet.tier + ' · ' + tiers[sheet.tier].name, originById[sheet.origin]?.name, archetypeById[sheet.archetype]?.name].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
     '<div class="button-row editor-actions">' + button(sheet.favorite ? 'Favorita' : 'Favoritar', 'favorite', 'star', 'btn compact', 'aria-pressed="' + sheet.favorite + '"') +
+    (undo && id !== 'play' ? button('Desfazer alteração da ficha', 'undo', 'history', 'btn compact', 'data-scope="sheet:' + esc(sheet.id) + '"') : '') +
     button('Duplicar', 'duplicate', 'copy', 'btn compact') + (!issues.length ? button('Imprimir', 'print', 'print', 'btn compact') : '') + '</div></section>' +
     stepNav + '<div class="editor-layout"><div class="editor-content">' + content + stepButtons + '</div><aside class="editor-side"><section class="panel sticky-summary">' +
     '<div class="row-heading"><h2>Resumo</h2></div><div class="summary-row">' + summary(stats) + '</div>' +

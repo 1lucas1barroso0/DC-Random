@@ -672,5 +672,9 @@ p + p{margin-top:.48rem}
 .combat-log{display:grid;gap:.3rem;margin:.8rem 0 0;padding-left:1.35rem;overflow-wrap:anywhere}
 #combat-form .button-row,#editor-scene-form button,#mesa-do-editor details{margin-top:.75rem}
 #mesa-do-editor progress{display:block;width:100%;margin:.3rem 0;accent-color:var(--gold)}
-#catastrophe-fields[hidden],#rescue-collateral[hidden]{display:none}
+[data-catastrophe-fields][hidden],[data-rescue-collateral][hidden],button[hidden]{display:none}
+.history-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem;align-items:center}
+.editor-card summary,.sheet-section details summary{cursor:pointer}
+.sheet-section details .button-row,.control-list{margin-top:.65rem}
+.control-list{border:1px solid var(--line);border-radius:7px;padding:.7rem}
 @media(max-width:640px){.manual-reference-grid{grid-template-columns:minmax(0,1fr)}}

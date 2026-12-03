@@ -44,7 +44,9 @@ export function normalizeCrisisEdition(saved) {
   ).slice(0, 30) : [];
   const latest = log.find((entry) => entry.edition === edition);
   const pending = Number.isSafeInteger(saved?.pending) && saved.pending > 0 ? saved.pending : 0;
-  return { edition, total: latest?.total ?? 0, locked: Boolean(latest?.rolls.length), pending, log };
+  const total = Number.isSafeInteger(saved?.total) && saved.total >= 0 ? saved.total : latest?.total ?? 0;
+  const locked = typeof saved?.locked === 'boolean' ? saved.locked : Boolean(latest?.rolls.length);
+  return { edition, total, locked, pending, log };
 }
 
 export function checkCrisis(edition, spent, cryptoProvider) {
@@ -54,11 +56,15 @@ export function checkCrisis(edition, spent, cryptoProvider) {
   const d6 = randomIndex(6, cryptoProvider) + 1;
   const rolls = d6 <= total ? rollCrisis(cryptoProvider) : [];
   return normalizeCrisisEdition({
-    edition: edition.edition,
+    edition: edition.edition, total, locked: rolls.length > 0,
     log: [{ edition: edition.edition, total, d6, rolls }, ...edition.log],
   });
 }
 
 export function nextCrisisEdition(edition) {
   return normalizeCrisisEdition({ edition: edition.edition + 1, log: edition.log });
+}
+
+export function resetCrisisEdition(edition) {
+  return normalizeCrisisEdition({ edition: edition.edition, log: edition.log.filter((item) => item.edition !== edition.edition) });
 }

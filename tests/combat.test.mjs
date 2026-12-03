@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attackOptions, beginCombatRound, beginCombatTurn, combatValues, receiveDamage, rollAttack, rollAttribute, useAlmost } from '../app/combat.mjs';
 import { obtainGadget, startSheetEdition, useCombatAbility, useGadget } from '../app/combat-abilities.mjs';
-import { checkCrisis, normalizeCrisisEdition } from '../app/crisis.mjs';
-import { normalizeEditorScene, resolveEditorScene } from '../app/editor-scenes.mjs';
+import { checkCrisis, normalizeCrisisEdition, resetCrisisEdition } from '../app/crisis.mjs';
+import { normalizeEditorScene, resolveEditorScene, reviseEditorScene } from '../app/editor-scenes.mjs';
 import { calculate, newSheet, normalizeSheet, sheetIssues } from '../app/entropy.mjs';
 import { finishScene, recoverDetermination } from '../app/play.mjs';
 import { createBackup, parseBackup } from '../app/storage.mjs';
@@ -148,6 +148,28 @@ test('Relógio, Desastre e Impacto seguem os resultados finais de uma Catástrof
   assert.equal(complete.result, 'consequencia');
   assert.equal(complete.integrity, 8);
   assert.equal(resolveEditorScene(complete, 'corte'), complete);
+});
+
+test('apagar a exibição de uma checagem preserva a Crise e reiniciar a Edição limpa o estado', () => {
+  const old = { edition: 1, total: 1, d6: 5, rolls: [] };
+  const latest = { edition: 2, total: 6, d6: 3, rolls: [2] };
+  const legacy = normalizeCrisisEdition({ edition: 2, log: [latest, old] });
+  const cleared = normalizeCrisisEdition({ ...legacy, log: [old] });
+  assert.equal(cleared.total, 6);
+  assert.equal(cleared.locked, true);
+  assert.deepEqual(resetCrisisEdition(cleared), { edition: 2, total: 0, locked: false, pending: 0, log: [old] });
+});
+
+test('corrigir uma Catástrofe reabre o Relógio e permite editar o dano sem aplicar Impacto outra vez', () => {
+  const finished = normalizeEditorScene({ id: 'apagao', title: 'Apagão', catastrophe: true, size: 4,
+    clock: 4, disaster: 4, impact: 2, integrity: 8, result: 'consequencia' });
+  const revised = reviseEditorScene(finished, { title: 'Pane', integrity: 9, clock: 2, result: '', consequence: '' });
+  assert.equal(revised.id, finished.id);
+  assert.equal(revised.title, 'Pane');
+  assert.equal(revised.integrity, 9);
+  assert.equal(revised.clock, 2);
+  assert.equal(revised.result, '');
+  assert.equal(resolveEditorScene(revised, 'corte').integrity, 7);
 });
 
 test('Concessões e descontos de Perene, Homo Magi e Intelecto Brilhante entram no orçamento', () => {

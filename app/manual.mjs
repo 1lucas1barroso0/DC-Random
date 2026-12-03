@@ -51,7 +51,7 @@ export function crisisResult(rolls) {
   }).join('') + '</ol>';
 }
 
-function crisisView(rolls, edition) {
+function crisisView(rolls, edition, undo) {
   const latest = edition.log.find((item) => item.edition === edition.edition);
   return chapter('dado-de-crise', 'Dado de Crise', 'pp. 43–44 e 287', [
     '<div data-manual-record="Dado de Crise"><p>No fim de uma Cena em que houve gasto de Pontos de Roteiro, role 1d6. Se sair um valor igual ou menor que o total de Pontos de Roteiro gastos na Edição, role o Dado de Crise.</p>' +
@@ -65,15 +65,22 @@ function crisisView(rolls, edition) {
     (edition.locked ? ' disabled' : '') + '></label>' +
     button('Checar Crise', 'check-crisis', 'shuffle', 'btn primary', edition.pending && !edition.locked ? '' : 'disabled') +
     button('Iniciar próxima Edição', 'next-crisis-edition', 'history', 'btn') + '</div>' +
+    '<div class="button-row">' +
+    button('Editar contagem e Crise', 'edit-crisis', 'settings', 'btn') +
+    (edition.total || edition.pending || edition.locked ? button('Reiniciar Edição atual', 'reset-crisis', 'history', 'btn') : '') +
+    (undo ? button('Desfazer alteração da Crise', 'undo', 'history', 'btn', 'data-scope="crisisEdition"') : '') + '</div>' +
     '<div role="status" aria-atomic="true">' + (latest ?
       '<p>d6: ' + latest.d6 + ' · ' + (latest.rolls.length ? 'Crise ativada.' : 'Sem Crise.') + '</p>' + crisisResult(latest.rolls) : '') + '</div>' +
-    (edition.log.length ? '<details class="crisis-table"><summary>Histórico de checagens</summary><ol>' +
-      edition.log.map(({ edition: number, total, d6, rolls: faces }) => '<li>Edição ' + number + ' · ' + total +
+    (edition.log.length ? '<details class="crisis-table" data-disclosure="crisis-history"><summary>Histórico de checagens</summary><ol>' +
+      edition.log.map(({ edition: number, total, d6, rolls: faces }, index) => '<li>Edição ' + number + ' · ' + total +
         ' pontos acumulados · d6: ' + d6 + (faces.length ? ' · ' + esc(faces.map((face) => crisisTable[face - 1][0]).join(' · ')) : ' · Sem Crise') +
-        '</li>').join('') + '</ol></details>' : '') +
+        ' ' + button('Excluir registro', 'remove-crisis-log', 'x', 'btn subtle compact', 'data-index="' + index + '"') +
+        '</li>').join('') + '</ol>' + button('Limpar histórico da Crise', 'clear-crisis-log', 'trash', 'btn') +
+      '<p class="fine muted">Apagar registros preserva a contagem e o estado atuais da Crise.</p></details>' : '') +
     '<h3>Rolagem direta</h3>',
     '<div class="crisis-controls">' + button('Rolar Dado de Crise', 'roll-crisis', 'shuffle', 'btn primary') +
-      '<span class="fine muted">d20 · 5% por face</span></div>',
+      '<span class="fine muted">d20 · 5% por face</span>' +
+      button('Limpar rolagem direta', 'clear-direct-crisis', 'x', 'btn', rolls.length ? '' : 'hidden') + '</div>',
     '<div id="crisis-result" role="status" aria-atomic="true">' + crisisResult(rolls) + '</div>',
     '<details class="crisis-table"><summary>Consultar os 20 efeitos</summary><ol>' +
       crisisTable.map(([name, effect]) => '<li><article class="crisis-rule" data-manual-record="' + esc(name) + '"><strong>' +
@@ -144,7 +151,7 @@ function rulesReference() {
       esc(content) + '</p><small>Livro básico · p. ' + esc(page) + '</small></article>').join('') + '</div></section>').join('');
 }
 
-export function manualView(crisisRolls, edition, master = null, scenes = []) {
+export function manualView(crisisRolls, edition, master = null, scenes = [], undo = {}) {
   const groups = [['Origens', origins], ['Arquétipos', archetypes], ['Poderes', powers],
     ['Conhecimentos', knowledge], ['Traços', traits], ['Equipamentos', equipment]];
   return '<div class="page-heading"><div><h1>' + (master ? 'Manual mestre do JLU RPG' : 'Manual da Torre') +
@@ -160,7 +167,7 @@ export function manualView(crisisRolls, edition, master = null, scenes = []) {
     '<div id="manual-reader">' + (master ? masterView(master) : '<nav class="manual-nav" aria-label="Seções do manual">' +
     [['jogar','Como jogar'], ['narrar','Como narrar'], ['dado-de-crise','Dado de Crise'], ['criar','Criar um herói'], ['consulta','Tabelas'],
       ...manualRules.map(([id, title]) => [id, title]), ['catalogos','Catálogos']].map(([id, label]) => '<a class="btn" href="#' + id + '">' + label + '</a>').join('') + '</nav>' +
-    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls, edition) + editorView(scenes) + creation + glossary + rulesReference() +
+    '<div class="manual-content">' + playing + editing + crisisView(crisisRolls, edition, undo.crisis) + editorView(scenes, undo.editor) + creation + glossary + rulesReference() +
     '<section id="catalogos" class="panel manual-chapter"><h2>Catálogos</h2><p>Consulte os efeitos de Conhecimentos, Traços e Equipamentos. Em Poderes, abra a lista por Grau para ver as Habilidades, as páginas e os custos disponíveis. As opções de Vanguard Bay vêm da prévia.</p>' +
     '<label class="field manual-search">Buscar em todos os catálogos<input id="manual-query" type="search" placeholder="Nome ou grupo"></label>' +
     '<p id="manual-empty" hidden>Nenhum resultado.</p>' +

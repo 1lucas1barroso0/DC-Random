@@ -46,3 +46,11 @@ export function resolveEditorScene(scene, outcome) {
   }
   return next;
 }
+
+export function reviseEditorScene(scene, changes) {
+  const next = normalizeEditorScene({ ...scene, ...changes, id: scene.id });
+  if (next.result === 'consequencia') next.clock = next.size;
+  else next.clock = Math.min(next.clock, next.size - 1);
+  if (next.catastrophe) next.disaster = next.result === 'contida' ? 0 : Math.max(1, next.disaster);
+  return next;
+}

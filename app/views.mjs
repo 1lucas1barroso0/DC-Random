@@ -95,7 +95,7 @@ function resultCard(item, workspace, category, canDraw) {
     (category !== 'all' && category !== item.category ? '<p class="fine muted">Resultado recuperado do histórico.</p>' : '') + '</div></article>';
 }
 
-export function randomView(workspace, state) {
+export function randomView(workspace, state, undoRecent = false, undoSaved = false) {
   const category = state.category;
   const scope = workspace.randomScope;
   const pool = randomPool(category, scope);
@@ -115,16 +115,23 @@ export function randomView(workspace, state) {
     '<span>' + pool.length + (pool.length === 1 ? ' entrada' : ' entradas') + '</span></div>' +
     (!pool.length ? '<p class="fine muted">Veja todo o catálogo para ampliar este recorte.</p>' : '') +
     '<div class="wiki-link">' + external(randomWiki(category), 'Sortear na DC Database', 'inline-link') + '<p class="fine muted">Sorteio externo na enciclopédia de fãs.</p></div></section>' +
-    '<div class="random-content"><section class="panel random-output">' + resultCard(dcById[state.result], workspace, category, pool.length > 0) + '</section>' +
+    '<div class="random-content"><section class="panel random-output">' + resultCard(dcById[state.result], workspace, category, pool.length > 0) +
+    (state.result ? '<div class="button-row">' + button('Limpar resultado', 'clear-random-result', 'x', 'btn compact') + '</div>' : '') + '</section>' +
     '<section class="panel random-history"><div class="row-heading"><h2>Arquivo de sorteios</h2></div><div class="segmented" aria-label="Arquivo de sorteios">' +
     button('Recentes', 'random-archive', 'history', state.archive === 'recent' ? 'seg active' : 'seg', 'data-id="recent" aria-pressed="' + (state.archive === 'recent') + '"') +
     button('Salvos', 'random-archive', 'bookmark', state.archive === 'saved' ? 'seg active' : 'seg', 'data-id="saved" aria-pressed="' + (state.archive === 'saved') + '"') + '</div>' +
     (rows.length ? '<div class="history-list" role="region" aria-label="' + (state.archive === 'saved' ? 'Referências salvas' : 'Sorteios recentes') + '">' + rows.map((item) =>
-      button(item.name, 'random-show', categoryById[item.category]?.icon, 'history-entry', 'data-id="' + esc(item.id) + '"')).join('') :
-      '<p class="muted empty-line">' + (state.archive === 'saved' ? 'Suas referências salvas aparecem aqui.' : 'O histórico aparece após o primeiro sorteio.') + '</p>') + '</section></div></div>';
+      '<div class="history-item">' + button(item.name, 'random-show', categoryById[item.category]?.icon, 'history-entry', 'data-id="' + esc(item.id) + '"') +
+      button('Remover ' + item.name, 'remove-random-entry', 'x', 'icon-btn icon-only', 'data-id="' + esc(item.id) +
+        '" aria-label="' + esc('Remover ' + item.name) + '"') + '</div>').join('') + '</div>' :
+      '<p class="muted empty-line">' + (state.archive === 'saved' ? 'Suas referências salvas aparecem aqui.' : 'O histórico aparece após o primeiro sorteio.') + '</p>') +
+    '<div class="button-row">' +
+    (rows.length ? button(state.archive === 'saved' ? 'Limpar referências salvas' : 'Limpar sorteios recentes', 'clear-random-archive', 'trash', 'btn compact') : '') +
+    ((state.archive === 'saved' ? undoSaved : undoRecent) ? button('Desfazer alteração do arquivo', 'undo', 'history', 'btn compact',
+      'data-scope="' + (state.archive === 'saved' ? 'bookmarks' : 'history') + '"') : '') + '</div></section></div></div>';
 }
 
-export function roletasView(draft) {
+export function roletasView(draft, undo = false) {
   const stage = stages.find((item) => item.id === draft.active);
   const choices = available(draft, stage.id);
   const idea = currentConcept(draft);
@@ -157,10 +164,13 @@ export function roletasView(draft) {
         icon(item.icon) + '<span><span>' + item.name + '</span><strong>' + esc(value ?? 'A sortear') + '</strong></span></button>' +
         '<button type="button" class="icon-btn ' + (fixed ? 'fixed' : '') + '" title="' + (fixed ? 'Desafixar ' : 'Fixar ') + item.name +
         '" aria-label="' + (fixed ? 'Desafixar ' : 'Fixar ') + item.name + '" aria-pressed="' + fixed + '" data-action="lock" data-id="' + item.id + '"' +
-        (value ? '' : ' disabled') + '>' + icon(fixed ? 'lock' : 'unlock') + '</button></div>';
+        (value ? '' : ' disabled') + '>' + icon(fixed ? 'lock' : 'unlock') + '</button>' +
+        (value ? button('Limpar ' + item.name, 'clear-stage', 'x', 'icon-btn icon-only',
+          'data-id="' + item.id + '" aria-label="' + esc('Limpar ' + item.name) + '"') : '') + '</div>';
     }).join('') + '</div>' +
     '<div class="button-row">' + button('Levar para ficha', 'concept-sheet', 'sheet', 'btn primary', idea ? '' : 'disabled') +
-    (started ? button('Limpar escolhas', 'reset-concept', 'x', 'btn subtle') : '') + '</div></section></div>';
+    (started ? button('Limpar escolhas', 'reset-concept', 'x', 'btn subtle') : '') +
+    (undo ? button('Desfazer alteração das roletas', 'undo', 'history', 'btn subtle', 'data-scope="draft"') : '') + '</div></section></div>';
 }
 
 const sourceCard = (name, description, url, label = 'Abrir fonte') => '<article class="source-card panel"><h3>' + esc(name) +
